@@ -83,7 +83,7 @@ How it works:
 - **Guardrails come first.** A `block` or `escalate` result gets `status: blocked` and no steps. An abstained (`unknown`) intent gets `no_plan`.
 - **Every reference is checked when the YAML loads:** tools, retrievers, slots, `depends_on`, and the tools' required args.
 
-Not yet built: an LLM planner for open-ended requests that no template covers (step 3 in [docs/PLAN.md](docs/PLAN.md)).
+Not yet built: an LLM planner for open-ended requests that no template covers (step 3 in [docs/PLAN.md](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/docs/PLAN.md)).
 
 ## Quick start
 
@@ -112,14 +112,14 @@ ic classify "where is order 55120?" --project projects/shopease.yaml --llm none 
 
 1. Copy `projects/shopease.yaml`. Write a one-paragraph `domain` (this drives off-topic detection) and your intents. For each intent, give a precise description, 5–8 examples, and **negative examples** for the intents it's most often confused with.
 2. Optionally use `core:` to switch off universal intents you don't want, or change a guardrail's action (e.g. `toxicity: block`).
-3. Write `evals/datasets/<project>_*.jsonl` (format in [evals/datasets/README.md](evals/datasets/README.md)). Include
+3. Write `evals/datasets/<project>_*.jsonl` (format in [evals/datasets/README.md](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/evals/datasets/README.md)). Include
    **off-topic** and **scary-but-benign** cases from your own domain, since only you know what those are. The core
    guardrail and universal suites ship with the package and run automatically, adapted to your taxonomy.
 4. Run `ic eval --project projects/<project>.yaml --datasets "evals/datasets/*.jsonl"` and commit gate thresholds.
 
 ## Evals
 
-See **[docs/EVALS.md](docs/EVALS.md)**. One command compares six systems: the zero-shot baseline vs. each layer of the cascade. It reports accuracy, guardrail recall *with* false-block rate, context and multilingual slices, calibration, latency and cost, plus a failure browser.
+See **[docs/EVALS.md](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/docs/EVALS.md)**. One command compares six systems: the zero-shot baseline vs. each layer of the cascade. It reports accuracy, guardrail recall *with* false-block rate, context and multilingual slices, calibration, latency and cost, plus a failure browser.
 
 ## Layout
 
@@ -143,11 +143,11 @@ scripts/release_check.py pre-release check (tests, build, clean-venv smoke test,
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Contributions are welcome. See [CONTRIBUTING.md](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/CHANGELOG.md).
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/LICENSE)
 
 ## Design decisions worth knowing
 
