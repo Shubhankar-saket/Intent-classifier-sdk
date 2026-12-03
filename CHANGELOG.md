@@ -49,6 +49,8 @@ First public release.
   example project's `shopease_guardrails.jsonl`. Every project should write its own.
 
 ### Fixed
+- The package failed to import on Python 3.10 and 3.11 (`SyntaxError` from a backslash inside an f-string
+  expression, which only Python 3.12+ accepts), despite declaring `requires-python >= 3.10`. Found by the new CI matrix.
 - An attack the assistant had already declined no longer causes the user's next, harmless reply to be blocked
   (e.g. "yes go ahead" accepting the safe alternative). The LLM prompt has a narrowly scoped exception: such a reply
   is not flagged for the earlier attempt unless it repeats, continues or builds on it. A/B on `gpt-5.4-mini`: benign

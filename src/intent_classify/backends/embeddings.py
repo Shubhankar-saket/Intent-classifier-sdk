@@ -26,7 +26,8 @@ class HashingEmbedder:
         self.ngram_range = ngram_range
 
     def _features(self, text: str) -> list[str]:
-        text = f" {re.sub(r'[^\w\s]', ' ', text.lower())} "
+        # No backslashes inside f-string expressions: that needs Python 3.12 (PEP 701).
+        text = " " + re.sub(r"[^\w\s]", " ", text.lower()) + " "
         text = re.sub(r"\s+", " ", text)
         feats = [f"w:{w}" for w in text.split()]
         lo, hi = self.ngram_range
