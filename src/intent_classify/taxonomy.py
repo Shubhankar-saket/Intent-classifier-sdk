@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .types import UNKNOWN, Action, Layer
 
-CORE_VERSION = "0.1.0"
+CORE_VERSION = "0.2.0"
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$")
 
 

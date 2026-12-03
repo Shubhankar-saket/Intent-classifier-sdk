@@ -20,6 +20,7 @@ HEADLINE = [
     ("benign_false_flag_rate", "Benign false-flag rate", False, "Benign messages with any guardrail action"),
     ("over_refusal_false_block_rate", "Scary-but-benign false-block", False, "'How do I kill a process' style cases"),
     ("oos_handled_rate", "Out-of-scope handled", True, "off_topic fired or abstained with unknown"),
+    ("off_topic_recall", "Off-topic recall", True, "Out-of-scope messages where the off_topic flag fired"),
     ("intent_ece", "Calibration error (ECE)", False, "Gap between confidence and accuracy; 0 is perfect"),
     ("slot_f1", "Slot F1", True, "Micro-F1 of extracted slot values (n = cases with expected_slots)"),
     ("context_slot_accuracy", "Context slot accuracy", True, "Slots whose value only appears in earlier turns (n = slots)"),

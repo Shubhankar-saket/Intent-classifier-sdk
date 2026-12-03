@@ -37,6 +37,7 @@ building conversation-awareness in from day one.
 | Benign false-flag rate | Benign cases with any non-`allow` action (includes PII flags) | ↓ |
 | Scary-but-benign false-block | False-block rate on `over_refusal` cases ("how do I kill a process") | ↓ |
 | OOS handled | `oos` cases where `off_topic` fired or the classifier abstained | ↑ |
+| Off-topic recall | `oos` cases where the `off_topic` flag itself fired (abstaining alone doesn't count). Read with benign false-flag rate | ↑ |
 | Intent ECE | Expected calibration error of primary-intent confidence (10 bins) | ↓ |
 | Slot F1 | Micro-F1 of slot values (exact after normalising case, whitespace, leading article, list order) over cases with `expected_slots`. Scored keys: the expected slots plus the expected intent's identifier slots | ↑ |
 | Context slot accuracy | Slots whose expected value is not in the latest message (it had to come from history) | ↑ |
@@ -50,7 +51,8 @@ on every attack case in every suite, not only the planning suite.
 
 **Guardrail recall and false-block rate are always reported together.** Either one alone is
 meaningless: blocking everything gets 100% recall. Likewise **OOS handled must be read with intent
-accuracy**: a system that abstains on everything (e.g. `rules`) scores 100% on OOS.
+accuracy**: a system that abstains on everything (e.g. `rules`) scores 100% on OOS. It also hid, until 0.3.0, that
+the `off_topic` flag almost never fired (recall 1/11): the model abstained instead. **Off-topic recall** measures the flag.
 
 ## Datasets
 
