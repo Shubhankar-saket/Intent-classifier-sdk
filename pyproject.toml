@@ -42,7 +42,11 @@ local-embeddings = ["sentence-transformers>=3"]
 all = ["anthropic>=1,<2", "openai>=1.40"]
 dev = ["pytest>=8", "anthropic>=1,<2", "openai>=1.40", "build>=1", "twine>=5"]
 
-# [project.urls] — add Homepage / Source / Issues once the code is hosted publicly.
+[project.urls]
+Homepage = "https://github.com/Shubhankar-saket/Intent-classifier-sdk"
+Repository = "https://github.com/Shubhankar-saket/Intent-classifier-sdk"
+Issues = "https://github.com/Shubhankar-saket/Intent-classifier-sdk/issues"
+Changelog = "https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/CHANGELOG.md"
 
 [project.scripts]
 intent-classify = "intent_classify.cli:main"

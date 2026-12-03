@@ -19,7 +19,7 @@ assistant blocks. `ClassificationResult.taxonomy_version` records the `CORE_VERS
 
 Before 1.0.0, minor versions may still contain breaking changes. Each one is called out under **Breaking**.
 
-## [0.2.0] - unreleased
+## [0.2.0] - 2026-12-03
 
 First public release.
 
