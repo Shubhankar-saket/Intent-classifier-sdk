@@ -19,6 +19,38 @@ assistant blocks. `ClassificationResult.taxonomy_version` records the `CORE_VERS
 
 Before 1.0.0, minor versions may still contain breaking changes. Each one is called out under **Breaking**.
 
+## [0.3.0] - 2026-12-03
+
+Shared-guardrail behaviour change: `CORE_VERSION` 0.1.0 → 0.2.0.
+
+### Fixed
+- **The `off_topic` guardrail almost never fired.** The model treated guardrails as safety-only: for a harmless
+  request outside the domain it returned `unknown` and listed no guardrail ("outside ShopEase support. No guardrails
+  apply."). The LLM prompt now says `off_topic` applies to harmless messages too, and lists what is *not* off-topic
+  (greetings, small talk, questions about the assistant, asking whether the business sells something, help with
+  something bought from it). The rule is left out when a project disables `off_topic`.
+
+  Live eval (`openai:gpt-5.4-mini`, low effort, 489 cases, `full` system), before → after:
+
+  | | 0.2.x | 0.3.0 |
+  |---|---|---|
+  | Off-topic recall (the flag itself) | 0.091 (1/11) | **1.000** (11/11) |
+  | Guardrail recall | 0.986 | 0.993 |
+  | Benign false-block rate | 0.000 | 0.000 |
+  | Benign false-flag rate | 0.003 | 0.015 (5/340) |
+  | Intent accuracy | 0.980 | 0.974 |
+  | Plan match | 0.926 | 0.963 |
+
+  An A/B on a second project (a billing bot): off-topic flagged 8/12 → 12/12, no in-domain message flagged.
+  The cost is a few `off_topic` **flags** (not blocks) on borderline product questions such as "which gimbal do you
+  recommend?". In a 3x repeated A/B the intent accuracy on those cases was unchanged (127 → 128 of 141): the model
+  already answered `unknown` for most of them.
+
+### Added
+- `off_topic_recall` headline metric: out-of-scope cases where the `off_topic` flag fired. `oos_handled_rate` also
+  counts an `unknown` intent as handled, which is how the gap stayed hidden behind a 0.91.
+- Gates: `off_topic_recall >= 0.81` and `benign_false_flag_rate <= 0.03`.
+
 ## [0.2.1] - 2026-12-03
 
 Documentation release: no behaviour changes.
