@@ -37,6 +37,8 @@ First public release.
   always includes them (`--no-core` skips them), adapted to your taxonomy: an intent you don't
   have isn't scored, and a guardrail you disabled is skipped.
 - `ic` CLI alias. `intent_classify.__version__`. `py.typed` marker.
+- GitHub Actions: `ci.yml` (tests on Python 3.10–3.13 + Windows, offline eval smoke, build and clean-install check) on
+  every PR; `live-eval.yml` (real model + regression gate), started manually.
 
 ### Changed
 - **Breaking:** `ClassifierConfig.plan` defaults to on when a project declares plans. The embedding fast path is
