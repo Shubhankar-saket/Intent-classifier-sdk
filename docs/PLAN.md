@@ -1,13 +1,13 @@
-# Project plan: organisation-level intent classifier
+# Project plan: intent-classify
 
-**Last updated:** 2026-10-03
+**Last updated:** 2026-12-03 · Open-source library (Apache-2.0), published to PyPI as `intent-classify`.
 
 ## 1. Goal
 
-One intent-classification library for every assistant in the organisation:
+One open-source intent-classification library that any LLM assistant can adopt:
 
-- **Shared layers, written once:** safety guardrails and common conversational intents are the same everywhere.
-- **Project layer, written by each team as YAML:** that project's own intents.
+- **Built-in layers, written once:** safety guardrails and common conversational intents are the same everywhere.
+- **Project layer, written by each user as YAML:** that project's own intents (and optionally slots and plans).
 - **Conversation-aware:** the classifier reads the last N turns, so short replies and multi-turn attacks are handled.
 - **Provable:** every project gets an eval report and a CI regression gate for free.
 
@@ -76,6 +76,26 @@ Make the evidence credible and the classifier better.
 
 **Exit criteria:** ≥ 500 reviewed project cases + public suites; a dev/test split; headline numbers on test with
 confidence intervals; gates committed; a model chosen from the sweep with cost per 1k messages.
+
+### Phase 2b: Query planner 🟡 in progress
+Turn the classifier into classifier + planner. It plans tool/API steps and retrieval sub-queries; it never executes them.
+1. ✅ **Slots.** Declared per project, extracted in the same LLM call, regex fallback for identifiers, validated and
+   grounded (invented identifiers are dropped). Eval: slot F1, context slot accuracy.
+2. ✅ **Template plans.** Tool / retrieve / reply / `ask_user` steps, `depends_on`, `for_each` sub-query fan-out,
+   `when`/`unless`, confirmation for side-effecting tools, no plan when guardrails stop the message. Eval: plan match,
+   clarify accuracy, unsafe-plan rate (gate = 0). Seed suite: `shopease_planning.jsonl` (27 cases).
+3. ⬜ **LLM planner** for open-ended / compound requests no template covers. It may only use declared tools and retrievers, and its output is schema-validated. Template-only intents stay deterministic. New system `full_planner_llm` in the eval comparison, plus a plan-validity metric.
+4. 🟡 First live run done (2026-12-03, `gpt-5.4-mini` low, 487 cases, `full`): slot F1 1.000 (n=24), plan
+   match 0.926 (n=27), clarify 0.963, unsafe-plan 0.000 (n=119); intent accuracy 0.974, context-dependent 0.981.
+   Watch: false-block 0.006 (2 cases, was 0), out-of-scope handled 0.818 (2 of 11 missed, was 1.0), and output tokens
+   +36% from the slot JSON.
+   ✅ Fixed: the free-text `change` slot was split into `change_field` (enum) + `new_value` (grounded), so an unstated
+   new value now produces `ask_user` (pl-006). Re-run 2026-12-03: intent 0.980, guardrail recall 0.985, false-block
+   0.000, OOS handled 1.000, slot F1 1.000, plan match 0.963, unsafe-plan 0.000. The earlier false-block/OOS dips did
+   not reproduce (5x repeats: 19/20 vs 20/20 pre-planner). Remaining miss pl-024 ("the same kurta"): the model asks
+   which kurta instead of guessing, which is defensible. Next: a third run, then set `slot_f1` / `plan_match_rate` gate minimums.
+5. ⬜ Open questions: plans on universal intents (e.g. `human_handoff` -> ticket tool) need a shared tool registry;
+   flat slot namespace can't hold two different order ids in one message.
 
 ### Phase 3: Real pilot ⬜
 - Onboard the real project from YAML. Turn on **anonymised logging** (PII masked by the rules stage).

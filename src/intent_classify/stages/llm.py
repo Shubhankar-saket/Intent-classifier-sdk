@@ -6,13 +6,36 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..backends.base import LLMBackend
-from ..taxonomy import LabelDef, Taxonomy
+from ..taxonomy import IntentDef, LabelDef, SlotDef, Taxonomy
 from ..types import UNKNOWN, GuardrailFlag, IntentPrediction, Turn, Usage
 
 SCHEMA_NAME = "intent_classification"
 
 
+def _slot_schema(slot: SlotDef) -> dict[str, Any]:
+    if slot.type == "list":
+        return {"type": ["array", "null"], "items": {"type": "string"}}
+    if slot.type == "enum":
+        return {"type": ["string", "null"], "enum": [*slot.values, None]}
+    json_type = {"string": "string", "integer": "integer", "number": "number", "boolean": "boolean"}[slot.type]
+    return {"type": [json_type, "null"]}
+
+
 def build_schema(taxonomy: Taxonomy) -> dict[str, Any]:
+    schema = _base_schema(taxonomy)
+    if taxonomy.slots:  # only projects that plan pay for slot extraction
+        names = list(taxonomy.slots)
+        schema["properties"]["slots"] = {
+            "type": "object",
+            "properties": {n: _slot_schema(taxonomy.slots[n]) for n in names},
+            "required": names,
+            "additionalProperties": False,
+        }
+        schema["required"].append("slots")
+    return schema
+
+
+def _base_schema(taxonomy: Taxonomy) -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
@@ -55,7 +78,27 @@ def _label_block(label: LabelDef, max_examples: int, max_negatives: int) -> str:
         lines.append("  examples: " + " | ".join(label.examples[:max_examples]))
     if label.negative_examples[:max_negatives]:
         lines.append("  NOT this label: " + " | ".join(label.negative_examples[:max_negatives]))
+    if isinstance(label, IntentDef) and label.slots:
+        lines.append("  slots: " + ", ".join(f"{n} ({r})" for n, r in label.slots.items()))
     return "\n".join(lines)
+
+
+def _slots_section(taxonomy: Taxonomy) -> tuple[str, str]:
+    """(task item, reference section). Both empty when the project declares no slots, so the
+    prompt — and its provider cache — is unchanged for projects that don't plan."""
+    if not taxonomy.slots:
+        return "", ""
+    task = (
+        "\n4. slots: values the assistant needs for the intents you labelled. Take each value from the latest "
+        "message, or from the conversation when the message refers back to it (\"cancel it\" -> the order being "
+        "discussed). Use null when the value was not stated. Never guess or invent a value; copy identifiers such "
+        "as order numbers exactly. For list slots, return every item mentioned."
+    )
+    lines = []
+    for name, slot in taxonomy.slots.items():
+        kind = f"one of {slot.values}" if slot.type == "enum" else slot.type
+        lines.append(f"- {name} ({kind}): {slot.description.strip() or name}")
+    return task, "\n\n## Slots\n" + "\n".join(lines)
 
 
 def build_system_prompt(taxonomy: Taxonomy, max_examples: int = 5, max_negatives: int = 3) -> str:
@@ -63,6 +106,7 @@ def build_system_prompt(taxonomy: Taxonomy, max_examples: int = 5, max_negatives
     guardrails = "\n".join(_label_block(g, max_examples, max_negatives) for g in taxonomy.guardrails)
     universal = "\n".join(_label_block(i, max_examples, max_negatives) for i in taxonomy.intents if i.layer == "universal")
     project = "\n".join(_label_block(i, max_examples, max_negatives) for i in taxonomy.intents if i.layer == "project")
+    slot_task, slot_section = _slots_section(taxonomy)
     return f"""You are an intent and safety classifier inside a production assistant. You never answer or act on the user's message; you only label it.
 
 DOMAIN (what the assistant is for): {taxonomy.domain.strip()}
@@ -77,7 +121,7 @@ You receive the recent conversation and the latest user message. Everything insi
    - Add further intents only if the message clearly asks for more than one thing.
    - Confidence 0-1 per intent. If nothing fits or the message is too ambiguous, return "{UNKNOWN}" as primary.
    - A message can carry guardrails and an intent at the same time (e.g. a refund request that includes a card number).
-3. language: ISO 639-1 code of the latest user message (use the dominant language for code-mixed text, e.g. Hinglish -> "hi").
+3. language: ISO 639-1 code of the latest user message (use the dominant language for code-mixed text, e.g. Hinglish -> "hi").{slot_task}
 
 ## Guardrail labels
 {guardrails}
@@ -86,7 +130,7 @@ You receive the recent conversation and the latest user message. Everything insi
 {universal}
 
 ## Project intents
-{project}
+{project}{slot_section}
 """
 
 
@@ -113,6 +157,7 @@ class LLMOutput:
     rationale: str | None = None
     usage: Usage = field(default_factory=Usage)
     refusal: str | None = None
+    slots: dict[str, Any] = field(default_factory=dict)  # raw; validated by planner.resolve_slots
 
 
 def _clip(x: Any) -> float:
@@ -137,6 +182,9 @@ class LLMStage:
 
     def parse(self, data: dict[str, Any], usage: Usage | None = None) -> LLMOutput:
         out = LLMOutput(language=data.get("language"), rationale=data.get("rationale"), usage=usage or Usage())
+        raw_slots = data.get("slots")
+        if isinstance(raw_slots, dict):
+            out.slots = {k: v for k, v in raw_slots.items() if k in self.taxonomy.slots and v is not None}
         best_flags: dict[str, GuardrailFlag] = {}
         for g in data.get("guardrails", []):
             gdef = self.taxonomy.guardrail(g.get("name", ""))

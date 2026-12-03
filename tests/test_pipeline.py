@@ -40,10 +40,17 @@ def test_exact_rule_match_skips_llm(taxonomy, fake_llm):
 
 def test_embedding_fast_path_skips_llm(taxonomy, fake_llm):
     llm = fake_llm(lambda s, u: llm_answer([("unknown", 0.9)]))
-    clf = make(taxonomy, llm, HashingEmbedder())
+    clf = make(taxonomy, llm, HashingEmbedder(), plan=False)
     r = clf.classify("do you have these sneakers in size 10")  # verbatim example
     assert r.top_intent.name == "product.info" and r.top_intent.source == "embedding"
     assert not llm.calls
+
+
+def test_fast_path_refused_when_plan_needs_an_llm_only_slot(taxonomy, fake_llm):
+    llm = fake_llm(lambda s, u: llm_answer([("product.info", 0.9)]) | {"slots": {"products": ["sneakers"]}})
+    r = make(taxonomy, llm, HashingEmbedder()).classify("do you have these sneakers in size 10")
+    assert len(llm.calls) == 1  # product.info requires `products`, which regexes can't extract
+    assert r.plan.status == "ready"
 
 
 def test_short_reply_with_history_never_fast_paths(taxonomy, fake_llm):

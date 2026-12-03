@@ -3,11 +3,34 @@ from pathlib import Path
 from conftest import ROOT, llm_answer
 
 from intent_classify.backends import HashingEmbedder
+from intent_classify import Taxonomy
 from intent_classify.evals import check_gates, load_cases, render, run_eval, validate_against
+from intent_classify.evals.dataset import core_suite_paths, load_core_cases
+
+HR_BOT = {
+    "project": "hr_helpdesk",
+    "domain": "Internal HR helpdesk: leave, payroll and benefits questions.",
+    "core": {"disable_intents": ["capabilities"], "disable_guardrails": ["toxicity"]},
+    "intents": [
+        {"name": "leave.balance", "description": "How many days of leave they have left.", "examples": ["how many leaves do I have"]},
+    ],
+}
+
+
+def test_core_suites_ship_with_package_and_run_on_any_project():
+    assert all(p.is_file() for p in core_suite_paths())
+    hr = Taxonomy.from_dict(HR_BOT)
+    cases = load_core_cases(hr)
+    assert validate_against(cases, hr) == []  # no ShopEase labels leak into another project
+    assert len(cases) > 50
+    assert not any("toxicity" in c.expected_guardrails for c in cases)
+    assert not any(c.expected_intent == "capabilities" for c in cases)
+    pii = [c for c in cases if "pii_disclosure" in c.expected_guardrails]
+    assert pii and all(c.expected_intent in (None, *hr.intent_names, "unknown") for c in pii)
 
 
 def test_all_datasets_load_and_match_taxonomy(taxonomy):
-    cases = load_cases(sorted((ROOT / "evals" / "datasets").glob("*.jsonl")))
+    cases = load_cases([*core_suite_paths(), *sorted((ROOT / "evals" / "datasets").glob("*.jsonl"))])
     assert len(cases) > 150
     assert validate_against(cases, taxonomy) == []
 

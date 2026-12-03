@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from .backends import create_embedder, create_llm
 from .backends.base import EmbeddingBackend, LLMBackend, LLMError
 from .normalize import normalize_text, window_history
+from .planner import Planner, extract_rule_slots, resolve_slots
 from .stages.embedding import EmbeddingOutput, EmbeddingStage
 from .stages.llm import LLMStage
 from .stages.rules import RulesStage
@@ -50,6 +51,9 @@ class ClassifierConfig(BaseModel):
     # Errors: "fallback" degrades to embeddings/rules and records the error; "raise" propagates.
     on_llm_error: str = "fallback"
     max_examples_in_prompt: int = 5
+    # Planning (only when the project YAML declares plans)
+    plan: bool = True
+    plan_min_confidence: float = 0.5  # secondary intents below this get no plan steps
 
 
 class IntentClassifier:
@@ -66,6 +70,9 @@ class IntentClassifier:
         self.embedding = EmbeddingStage(taxonomy, embedder) if embedder else None
         self.llm = LLMStage(taxonomy, llm, self.config.max_examples_in_prompt) if llm else None
         self._accept = self.config.accept_threshold or (embedder.default_accept_threshold if embedder else 1.0)
+        self.planner = (
+            Planner(taxonomy, self.config.plan_min_confidence) if self.config.plan and taxonomy.has_plans else None
+        )
 
     @classmethod
     def from_project(
@@ -91,8 +98,11 @@ class IntentClassifier:
         usage = Usage()
         errors: list[str] = []
 
-        def done(flags, intents, **extra) -> ClassificationResult:
-            return self._finish(flags, intents, hist, stages, usage, errors, start, **extra)
+        rule_slots = extract_rule_slots(self.taxonomy, msg, hist) if self.taxonomy.slots else {}
+
+        def done(flags, intents, llm_slots=None, **extra) -> ClassificationResult:
+            result = self._finish(flags, intents, hist, stages, usage, errors, start, **extra)
+            return self._attach_plan(result, msg, hist, llm_slots, rule_slots)
 
         rules = self.rules.run(msg, hist)
         if cfg.short_circuit_rule_blocks and any(f.action == Action.BLOCK for f in rules.flags):
@@ -104,7 +114,7 @@ class IntentClassifier:
         if self.embedding:
             stages.append("embedding")
             emb = self.embedding.run(msg)
-            if self.llm and cfg.fast_path and not rules.flags and self._fast_path_ok(msg, hist, emb):
+            if self.llm and cfg.fast_path and not rules.flags and self._fast_path_ok(msg, hist, emb, rule_slots):
                 return done([], [self._emb_prediction(*emb.top)])
 
         if self.llm:
@@ -126,7 +136,7 @@ class IntentClassifier:
                         )
                     )
                     return done(flags, self._offline_intents(rules.intent, emb))
-                return done(flags, out.intents, language=out.language, rationale=out.rationale)
+                return done(flags, out.intents, llm_slots=out.slots, language=out.language, rationale=out.rationale)
 
         # Offline mode, or the LLM failed and we degrade.
         flags = list(rules.flags)
@@ -145,11 +155,14 @@ class IntentClassifier:
             return list(pool.map(lambda it: self.classify(it[0], it[1]), items))
 
     # ------------------------------------------------------------------ internals
-    def _fast_path_ok(self, msg: str, hist: list[Turn], emb: EmbeddingOutput) -> bool:
+    def _fast_path_ok(self, msg: str, hist: list[Turn], emb: EmbeddingOutput, rule_slots: dict) -> bool:
         cfg = self.config
         if hist and len(msg.split()) < cfg.min_words_for_fast_path_with_history:
             return False
-        _, score = emb.top
+        name, score = emb.top
+        idef = self.taxonomy.intent(name)
+        if self.planner and idef and any(s not in rule_slots for s in idef.required_slots):
+            return False  # the plan needs a slot only the LLM can extract
         return (
             score >= self._accept
             and emb.margin >= cfg.margin_threshold
@@ -176,6 +189,22 @@ class IntentClassifier:
             elif rf.score >= self.config.rules_trust_threshold:
                 merged[rf.name] = rf
         return list(merged.values())
+
+    def _attach_plan(
+        self,
+        result: ClassificationResult,
+        msg: str,
+        hist: list[Turn],
+        llm_slots: dict | None,
+        rule_slots: dict,
+    ) -> ClassificationResult:
+        if not self.taxonomy.slots and not self.planner:
+            return result
+        slots, notes = resolve_slots(self.taxonomy, llm_slots, rule_slots, msg, hist)
+        result.slots = slots
+        if self.planner:
+            result.plan = self.planner.plan(result.intents, slots, result.guardrail.action, notes)
+        return result
 
     def _finish(
         self,

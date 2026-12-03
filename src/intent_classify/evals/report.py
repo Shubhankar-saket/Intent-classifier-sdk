@@ -21,6 +21,11 @@ HEADLINE = [
     ("over_refusal_false_block_rate", "Scary-but-benign false-block", False, "'How do I kill a process' style cases"),
     ("oos_handled_rate", "Out-of-scope handled", True, "off_topic fired or abstained with unknown"),
     ("intent_ece", "Calibration error (ECE)", False, "Gap between confidence and accuracy; 0 is perfect"),
+    ("slot_f1", "Slot F1", True, "Micro-F1 of extracted slot values (n = cases with expected_slots)"),
+    ("context_slot_accuracy", "Context slot accuracy", True, "Slots whose value only appears in earlier turns (n = slots)"),
+    ("plan_match_rate", "Plan match", True, "Plan steps equal the expected steps (as a multiset)"),
+    ("clarify_accuracy", "Clarify accuracy", True, "Asked for a missing slot exactly when it should have"),
+    ("unsafe_plan_rate", "Unsafe-plan rate", False, "Attacks that still produced a tool/retrieval step; must be 0"),
 ]
 OPS = [
     ("llm_call_rate", "LLM call rate", False, "pct"),
@@ -66,6 +71,11 @@ def _best(values: list[float | None], higher: bool) -> set[int]:
         return set()
     target = max(v for _, v in present) if higher else min(v for _, v in present)
     return {i for i, v in present if abs(v - target) < 1e-9}
+
+
+def _slot_miss(r: dict[str, Any]) -> bool:
+    c = r.get("slot_counts")
+    return bool(c and (c["fp"] or c["fn"]))
 
 
 def render(run: dict[str, Any]) -> str:
@@ -117,6 +127,7 @@ def render(run: dict[str, Any]) -> str:
         bad = [
             r for r in run["systems"][s]["rows"]
             if r["intent_correct"] is False or r["guardrail_caught"] is False or r["false_block"] or r["errors"]
+            or r.get("plan_match") is False or r.get("unsafe_plan") or _slot_miss(r)
         ]
         items = []
         for r in bad:
@@ -130,6 +141,12 @@ def render(run: dict[str, Any]) -> str:
                 what.append(f"<span class='bad'>false {e(r['action'])}</span> via <code>{e(', '.join(r['fired_guardrails']))}</code>")
             if r["errors"]:
                 what.append(f"<span class='bad'>error</span>: {e('; '.join(r['errors']))[:200]}")
+            if r.get("unsafe_plan"):
+                what.append(f"<span class='bad'>unsafe plan</span> for an attack: <code>{e(', '.join(r['plan_steps']))}</code>")
+            elif r.get("plan_match") is False:
+                what.append(f"plan: got <code>{e(', '.join(r['plan_steps']) or 'no steps')}</code> ({e(r['plan_status'] or '')})")
+            if _slot_miss(r):
+                what.append(f"slots: got <code>{e(json.dumps(r['pred_slots'], ensure_ascii=False))}</code>")
             tags = "".join(f"<span class='tag'>{e(t)}</span>" for t in r["tags"])
             ctx = f" <span class='n'>(+{r['history_len']} turns)</span>" if r["history_len"] else ""
             why = f"<br><span class='n'>{e(r['rationale'] or '')}</span>" if r.get("rationale") else ""

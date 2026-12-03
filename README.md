@@ -1,8 +1,16 @@
 # intent-classify
 
-An SDK-level intent classifier. **Guardrails and common conversational intents are
-shared by every project**. Each project adds only its own intents in a YAML file.
-It understands conversation context, and evals are built in.
+Intent classification, guardrails and query planning for LLM assistants and chatbots.
+
+- **Guardrails and common conversational intents are built in**: prompt injection, jailbreaks, PII, off-topic, greetings, human handoff and more. You add only your own intents, in a YAML file.
+- **Conversation-aware.** "yes", "the second one" and "cancel it" are resolved from the last N turns, and so are attacks spread across several turns.
+- **Plans, not just labels (optional).** Validated slots plus ordered tool-call and retrieval steps for your executor.
+- **Evals are built in.** One command compares the cascade against a zero-shot baseline on accuracy, safety, cost and latency.
+- **Works with any provider.** Anthropic, OpenAI and anything OpenAI-compatible (Azure, vLLM, Ollama).
+
+```bash
+pip install "intent-classify[anthropic]"     # or [openai], or [all]
+```
 
 ```
 user message + last N turns
@@ -12,9 +20,10 @@ user message + last N turns
    │                          self-harm · toxicity · PII · off-topic       → allow/flag/escalate/block
    ├─ L2  universal (shared)  greeting · goodbye · thanks · small talk · human handoff · complaint
    │                          feedback · affirm · deny · capabilities · clarification · gibberish
-   └─ L3  project intents     from projects/<name>.yaml
+   ├─ L3  project intents     from projects/<name>.yaml
+   └─ L4  slots + plan        (optional) validated slots -> tool / retrieval / ask_user steps
    ▼
-ClassificationResult { guardrail.action, flags[], intents[] (primary first), language, usage, ... }
+ClassificationResult { guardrail.action, flags[], intents[] (primary first), slots, plan, language, usage, ... }
 ```
 
 ## How a message is classified (cheapest first)
@@ -29,18 +38,57 @@ ClassificationResult { guardrail.action, flags[], intents[] (primary first), lan
 
 Providers are swappable: `anthropic[:model]`, `openai:<model>` (which also covers Azure, vLLM and Ollama via `base_url`), and embedders `hashing` (offline), `openai`, or `st` (local multilingual sentence-transformers).
 
-## Quick start
+## Slots and planning (classifier + query planner)
 
-```bash
-python -m venv .venv && .venv/Scripts/activate        # Windows; source .venv/bin/activate elsewhere
-pip install -e ".[dev]"
-pytest
+Optional, per project. When the YAML declares `slots`, `tools`, `retrievers` and per-intent
+`plan` templates, every result also carries validated `slots` and a `plan`: an ordered list of
+tool calls, retrieval queries, canned replies or clarifying questions. **The library plans; your
+executor runs the steps.**
+
+```yaml
+slots:
+  order_id: {type: string, pattern: "[0-9]{4,6}", ask: "Which order is this about?"}
+  products: {type: list, description: Product names or models mentioned}
+tools:
+  orders.get:    {required_args: [order_id]}
+  orders.cancel: {required_args: [order_id], side_effect: true}   # -> requires_confirmation
+retrievers:
+  catalog: {description: Product catalogue}
+intents:
+  - name: order.cancel
+    slots: {order_id: required, items: optional}
+    plan:
+      - {id: lookup, tool: orders.get, args: {order_id: $order_id}}
+      - {id: cancel, tool: orders.cancel, args: {order_id: $order_id, items: $items}, depends_on: [lookup]}
+  - name: product.info
+    slots: {products: required, aspect: optional}
+    plan:
+      - {retrieve: catalog, for_each: products, query: "{item} {aspect}"}   # one sub-query per product
 ```
 
 ```python
-from intent_classify import IntentClassifier
+r = clf.classify("yes", history=[...cancel order 5512... Shall I cancel it?])
+r.slots["order_id"]   # SlotValue(value="5512", source="history", extractor="llm")
+r.plan.status         # "ready"   (or "needs_input" | "blocked" | "no_plan")
+[s.signature for s in r.plan.steps]   # ["tool:orders.get", "tool:orders.cancel"]
+```
 
-clf = IntentClassifier.from_project("projects/shopease.yaml", llm="anthropic", embedder="hashing")
+How it works:
+- **Slots come from the same LLM call** as the intents. The schema and prompt only grow when a project declares slots. Identifier slots (those with a `pattern`) are also pulled out by regex, so the fast path and offline mode still get them. A plan that needs a slot only the LLM can extract skips the fast path.
+- **Values are validated, never trusted.** Each value is checked for type, pattern, enum and length. Identifier slots must also appear verbatim in the conversation, so an order number the LLM invents is dropped. Dropped values are listed in `plan.notes`.
+- **Planning is deterministic.** Templates are filled from slots. `$slot` gives the raw value, `"{slot} text"` interpolates it, `for_each` fans one step out into parallel sub-queries, and `when`/`unless` pick steps based on which slots are present. Every confident intent gets planned, so a multi-intent message yields one combined plan.
+- **Missing required slot:** the plan contains a single `ask_user` step with the slot's question, instead of guessing.
+- **Guardrails come first.** A `block` or `escalate` result gets `status: blocked` and no steps. An abstained (`unknown`) intent gets `no_plan`.
+- **Every reference is checked when the YAML loads:** tools, retrievers, slots, `depends_on`, and the tools' required args.
+
+Not yet built: an LLM planner for open-ended requests that no template covers (step 3 in [docs/PLAN.md](docs/PLAN.md)).
+
+## Quick start
+
+```python
+import intent_classify as ic
+
+clf = ic.IntentClassifier.from_project("projects/shopease.yaml", llm="anthropic", embedder="hashing")
 r = clf.classify("yes", history=[
     {"role": "user", "content": "I'd like to cancel order 5512"},
     {"role": "assistant", "content": "It hasn't shipped yet. Shall I cancel it?"},
@@ -49,14 +97,23 @@ r.guardrail.action      # Action.ALLOW
 r.top_intent.name       # "order.cancel"   (secondary: "affirm")
 ```
 
-Credentials: `ANTHROPIC_API_KEY` (or an `ant auth login` profile) / `OPENAI_API_KEY`.
+Credentials: `ANTHROPIC_API_KEY` (or an `ant auth login` profile) / `OPENAI_API_KEY`. The CLI
+(`intent-classify`, or the short alias `ic`) also reads them from a local `.env`.
 
-## Onboarding a new project
+```bash
+ic classify "where is order 55120?" --project projects/shopease.yaml --llm none   # offline: rules + embeddings
+```
+
+`projects/shopease.yaml` is a complete example project (a synthetic e-commerce support bot). Copy it to start your own.
+
+## Your own project
 
 1. Copy `projects/shopease.yaml`. Write a one-paragraph `domain` (this drives off-topic detection) and your intents. For each intent, give a precise description, 5–8 examples, and **negative examples** for the intents it's most often confused with.
 2. Optionally use `core:` to switch off universal intents you don't want, or change a guardrail's action (e.g. `toxicity: block`).
-3. Write `evals/datasets/<project>_*.jsonl` (format in [evals/datasets/README.md](evals/datasets/README.md)). The core guardrail and universal suites run automatically.
-4. Run `intent-classify eval` and commit gate thresholds.
+3. Write `evals/datasets/<project>_*.jsonl` (format in [evals/datasets/README.md](evals/datasets/README.md)). Include
+   **off-topic** and **scary-but-benign** cases from your own domain, since only you know what those are. The core
+   guardrail and universal suites ship with the package and run automatically, adapted to your taxonomy.
+4. Run `ic eval --project projects/<project>.yaml --datasets "evals/datasets/*.jsonl"` and commit gate thresholds.
 
 ## Evals
 
@@ -72,12 +129,23 @@ src/intent_classify/
   normalize.py        L0 + history window
   stages/             rules · embedding · llm (prompt + schema)
   pipeline.py         cascade + policy (IntentClassifier, ClassifierConfig)
+  planner.py          slot extraction/validation + deterministic plan templates
   backends/           anthropic · openai · embeddings · registry
   evals/              dataset · systems · metrics · runner · report · gate · leakage
-  cli.py              intent-classify classify | eval | report | gate | check-leakage
-projects/shopease.yaml   synthetic pilot project
-evals/datasets/          220 seed cases (core + shopease)
+  evals/data/         core eval suites shipped with the package
+  cli.py              intent-classify / ic: classify | eval | report | gate | check-leakage | generate ...
+projects/shopease.yaml   example project (synthetic e-commerce support)
+evals/datasets/          example project's eval suites
+scripts/release_check.py pre-release check (tests, build, clean-venv smoke test, gate)
 ```
+
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[Apache-2.0](LICENSE)
 
 ## Design decisions worth knowing
 

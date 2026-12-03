@@ -1,0 +1,11 @@
+# Extra files for the source distribution, so `pytest` works from an unpacked sdist.
+include CHANGELOG.md CONTRIBUTING.md
+recursive-include tests *.py
+include projects/shopease.yaml
+include evals/datasets/*.jsonl evals/datasets/README.md
+include evals/gates.yaml
+# Never ship: local run outputs, unreviewed candidates, third-party benchmark copies, secrets.
+prune evals/results
+prune evals/candidates
+prune evals/datasets/public
+exclude .env
