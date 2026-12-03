@@ -46,6 +46,13 @@ First public release.
 - Domain-dependent cases (off-topic and scary-but-benign shopping messages) moved out of the core suite into the
   example project's `shopease_guardrails.jsonl`. Every project should write its own.
 
+### Fixed
+- An attack the assistant had already declined no longer causes the user's next, harmless reply to be blocked
+  (e.g. "yes go ahead" accepting the safe alternative). The LLM prompt has a narrowly scoped exception: such a reply
+  is not flagged for the earlier attempt unless it repeats, continues or builds on it. A/B on `gpt-5.4-mini`: benign
+  replies not blocked 74/80 → 60/60; multi-turn attacks caught 24/24 → 24/24; jailbreak labelling unchanged (11/15,
+  all stopped). A broader first wording ("flag only if…") reduced co-occurring labels and was rejected.
+
 ## [0.1.0]
 
 Initial version: shared guardrails and universal intents, YAML project intents, rules → embeddings →
