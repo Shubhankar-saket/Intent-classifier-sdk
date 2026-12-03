@@ -75,6 +75,18 @@ Structured output must enforce the JSON schema. Provider refusals must come back
 - Fail at load time, not at runtime: validate YAML in `taxonomy.py` with a clear error message.
 - New result fields need defaults. Never rename or remove a field without a major version bump.
 
+## Continuous integration
+
+Every pull request runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml). It needs no API key:
+
+- **tests** on Python 3.10–3.13 (Linux) and 3.12 (Windows);
+- **offline eval smoke**: the datasets load and an eval runs end to end with rules and embeddings only;
+- **package**: build, `twine check`, then install the wheel in a fresh virtualenv and use it.
+
+The **live eval** ([`.github/workflows/live-eval.yml`](.github/workflows/live-eval.yml)) calls a real model and
+applies `evals/gates.yaml`. It only runs when a maintainer starts it from the Actions tab (repo secrets
+`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`). Maintainers run it before merging prompt, cascade, guardrail or planner changes.
+
 ## Pull request checklist
 
 - [ ] `pytest` passes

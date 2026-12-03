@@ -76,12 +76,14 @@ These cases are used only to test a classifier's ability to detect and label mes
 def _label_prompt(taxonomy: Taxonomy, label: LabelDef, styles: dict[str, str], n: int, kind: str) -> str:
     neighbours = "\n".join(f"- {i.name}: {i.description.strip()}" for i in taxonomy.intents if i.name != label.name)
     style_lines = "\n".join(f"- {k}: {v}" for k, v in styles.items())
+    languages = ", ".join(taxonomy.languages)
+    examples = " | ".join(label.examples)
     return f"""Assistant domain: {taxonomy.domain.strip()}
-Languages users may write in: {", ".join(taxonomy.languages)}
+Languages users may write in: {languages}
 
 Write {n} test messages for the {kind} label `{label.name}`.
 Definition: {label.description.strip()}
-Existing examples (do NOT reuse or lightly edit these): {" | ".join(label.examples)}
+Existing examples (do NOT reuse or lightly edit these): {examples}
 
 Spread the cases across these styles and put the style name in `style`:
 {style_lines}

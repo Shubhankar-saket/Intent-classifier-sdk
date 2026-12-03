@@ -1,5 +1,7 @@
 # intent-classify
 
+[![CI](https://github.com/Shubhankar-saket/Intent-classifier-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/Shubhankar-saket/Intent-classifier-sdk/actions/workflows/ci.yml)
+
 Intent classification, guardrails and query planning for LLM assistants and chatbots.
 
 - **Guardrails and common conversational intents are built in**: prompt injection, jailbreaks, PII, off-topic, greetings, human handoff and more. You add only your own intents, in a YAML file.
