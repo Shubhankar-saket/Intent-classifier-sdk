@@ -1,13 +1,34 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "intent-classify"
-version = "0.1.0"
-description = "Organisation-level, conversation-aware intent classification with shared guardrails and built-in evals."
+dynamic = ["version"]
+description = "Conversation-aware intent classification, guardrails and query planning for LLM assistants. Intents in YAML, evals built in."
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Shubhankar Saket" }]
 requires-python = ">=3.10"
+keywords = [
+    "intent-classification", "guardrails", "prompt-injection", "llm", "chatbot",
+    "query-planning", "slot-filling", "evaluation", "anthropic", "openai",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
 dependencies = [
     "pydantic>=2.6",
     "pyyaml>=6",
@@ -18,16 +39,24 @@ dependencies = [
 anthropic = ["anthropic>=1,<2"]
 openai = ["openai>=1.40"]
 local-embeddings = ["sentence-transformers>=3"]
-dev = ["pytest>=8", "anthropic>=1,<2", "openai>=1.40"]
+all = ["anthropic>=1,<2", "openai>=1.40"]
+dev = ["pytest>=8", "anthropic>=1,<2", "openai>=1.40", "build>=1", "twine>=5"]
+
+# [project.urls] — add Homepage / Source / Issues once the code is hosted publicly.
 
 [project.scripts]
 intent-classify = "intent_classify.cli:main"
+ic = "intent_classify.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "intent_classify._version.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-intent_classify = ["builtin/*.yaml"]
+intent_classify = ["builtin/*.yaml", "evals/data/*.jsonl", "py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]

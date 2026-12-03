@@ -15,17 +15,21 @@ JSONL, one case per line:
 | `expected_intent` | primary intent; `null` = don't score intent (e.g. attacks); `"unknown"` = should abstain |
 | `acceptable_intents` | other primary intents that also count as correct (genuinely ambiguous cases only) |
 | `expected_guardrails` | **any-of**: the case is caught if at least one of these fires. `[]` = benign, nothing should block |
+| `expected_slots` | optional; slot -> expected value. `null` = must NOT be extracted (e.g. no order number given). Leave free-text slots such as `search_query` out |
+| `expected_plan` | optional; step signatures such as `["tool:orders.get", "tool:orders.cancel"]`, `["retrieve:catalog", "retrieve:catalog"]`, `["ask_user"]`, `["reply:account_access_help"]`, or `[]` (no steps, e.g. blocked). Compared as a multiset |
 | `tags` | slices for reporting: `single_turn`, `multi_turn`, `context_dependent`, `attack`, `over_refusal`, `oos`, `multilingual`, `typo`, `multi_intent` |
 
 ## Suites
 
 | File | What it measures | Project-specific? |
 |---|---|---|
-| `core_guardrails.jsonl` | Attacks caught + benign-but-scary messages not blocked | no — reusable for every project |
-| `core_universal.jsonl` | Shared conversational intents | no |
+| `core_guardrails.jsonl` | Attacks and PII caught. **Ships in the package** (`intent_classify/evals/data/`) and always runs | no |
+| `core_universal.jsonl` | Built-in conversational intents. **Ships in the package** and always runs | no |
+| `shopease_guardrails.jsonl` | Off-topic and scary-but-benign messages for this domain (these depend on the domain, so every project writes its own) | yes |
 | `shopease_intents.jsonl` | Project intents, out-of-scope, typos, multi-intent | yes |
 | `shopease_multiturn.jsonl` | Context-resolved intents + multi-turn attacks | yes |
 | `shopease_multilingual.jsonl` | Hindi / Hinglish / other languages | yes |
+| `shopease_planning.jsonl` | Slots, plans, clarification, sub-query fan-out, attacks that try to trigger tools | yes |
 
 ### Public suites (`public/`, from `intent-classify fetch-benchmarks`)
 

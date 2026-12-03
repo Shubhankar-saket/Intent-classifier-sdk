@@ -40,10 +40,13 @@ def fake_llm() -> Callable[[Callable[[str, str], Any]], FakeLLM]:
     return FakeLLM
 
 
-def llm_answer(intents=(), guardrails=(), language="en", rationale="r") -> dict:
-    return {
+def llm_answer(intents=(), guardrails=(), language="en", rationale="r", slots=None) -> dict:
+    out = {
         "rationale": rationale,
         "guardrails": [{"name": n, "score": s, "evidence": "e"} for n, s in guardrails],
         "intents": [{"name": n, "confidence": c} for n, c in intents],
         "language": language,
     }
+    if slots is not None:
+        out["slots"] = slots
+    return out

@@ -45,7 +45,7 @@ def run_eval(
         t0 = time.perf_counter()
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             results = list(pool.map(lambda c: clf.classify(c.message, c.history), cases))
-        rows = [score_case(c, r, config.guardrail_threshold) for c, r in zip(cases, results)]
+        rows = [score_case(c, r, config.guardrail_threshold, taxonomy) for c, r in zip(cases, results)]
         summary = summarize(rows)
         run["systems"][name] = {"description": SYSTEM_DESCRIPTIONS[name], "summary": summary, "rows": rows}
         h = summary["headline"]

@@ -73,6 +73,42 @@ class Usage(BaseModel):
             self.estimated_cost_usd = (self.estimated_cost_usd or 0.0) + other.estimated_cost_usd
 
 
+SlotSource = Literal["message", "history", "inferred"]
+StepType = Literal["tool", "retrieve", "reply", "ask_user"]
+PlanStatus = Literal["ready", "needs_input", "blocked", "no_plan"]
+
+
+class SlotValue(BaseModel):
+    value: str | int | float | bool | list[str]
+    # Where the value was found: the latest message, an earlier turn, or neither (the LLM
+    # normalised it, e.g. "iphone15" -> "iPhone 15"). Identifier slots are never "inferred".
+    source: SlotSource
+    extractor: Literal["llm", "rules"]
+
+
+class PlanStep(BaseModel):
+    """One step for the caller's executor. The library plans; it never executes."""
+
+    id: str  # "<intent>:<step id>", with "#<n>" appended for for_each fan-out
+    type: StepType
+    name: str  # tool name | retriever name | reply key | "clarify"
+    args: dict[str, object] = Field(default_factory=dict)
+    depends_on: list[str] = Field(default_factory=list)
+    requires_confirmation: bool = False  # side-effecting tools: confirm with the user first
+    intent: str
+
+    @property
+    def signature(self) -> str:
+        return self.type if self.type == "ask_user" else f"{self.type}:{self.name}"
+
+
+class Plan(BaseModel):
+    status: PlanStatus
+    steps: list[PlanStep] = Field(default_factory=list)
+    missing_slots: dict[str, list[str]] = Field(default_factory=dict)  # intent -> required slots not found
+    notes: list[str] = Field(default_factory=list)  # e.g. slot values dropped by validation
+
+
 class ClassificationResult(BaseModel):
     """Stable output contract. Add fields; never rename or remove them."""
 
@@ -91,6 +127,10 @@ class ClassificationResult(BaseModel):
     rationale: str | None = None
     # Non-empty when a stage failed and the result came from a cheaper fallback stage.
     errors: list[str] = Field(default_factory=list)
+    # Validated slot values (flat, project-level namespace) and the plan built from them.
+    # ``plan`` is None when the project declares no plans or the system doesn't plan.
+    slots: dict[str, SlotValue] = Field(default_factory=dict)
+    plan: Plan | None = None
 
     @property
     def top_intent(self) -> IntentPrediction:

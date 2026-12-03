@@ -11,7 +11,7 @@ import json
 import re
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -41,8 +41,153 @@ class LabelDef(BaseModel):
         return self.name.split(".", 1)[0]
 
 
+SlotType = Literal["string", "integer", "number", "boolean", "list", "enum"]
+_REF_RE = re.compile(r"\{(\w+)\}")
+
+
+class SlotDef(BaseModel):
+    """A value the planner needs, declared once per project and shared by intents."""
+
+    type: SlotType = "string"
+    description: str = ""
+    # Validates the value (full match; each item for lists). With a pattern the slot is an
+    # identifier: it must appear verbatim in the conversation, and the rules stage can
+    # extract it without an LLM.
+    pattern: str | None = None
+    values: list[str] = Field(default_factory=list)  # for type: enum
+    from_history: bool = True  # may be resolved from earlier turns ("cancel it")
+    grounded: bool | None = None  # must appear in the conversation; default: True when pattern is set
+    max_length: int = 200
+    ask: str | None = None  # clarifying question when the slot is missing
+
+    @model_validator(mode="after")
+    def _check(self) -> "SlotDef":
+        if self.type == "enum" and not self.values:
+            raise ValueError("enum slots need `values`")
+        if self.pattern:
+            re.compile(self.pattern)
+        if self.grounded is None:
+            self.grounded = bool(self.pattern)
+        return self
+
+
+class ToolDef(BaseModel):
+    description: str = ""
+    required_args: list[str] = Field(default_factory=list)
+    side_effect: bool = False  # changes state (cancel, refund...) -> steps need confirmation by default
+
+
+class RetrieverDef(BaseModel):
+    description: str = ""
+
+
+class PlanStepDef(BaseModel):
+    """Template step. Exactly one of ``tool`` / ``retrieve`` / ``reply``.
+
+    ``args`` values: ``"$slot"`` -> the slot's value (omitted when unset), ``"{slot} text"`` ->
+    interpolated string, anything else -> literal. ``$item`` / ``{item}`` refer to the current
+    element when ``for_each`` fans the step out over a list slot.
+    """
+
+    id: str | None = None
+    tool: str | None = None
+    retrieve: str | None = None
+    reply: str | None = None
+    args: dict[str, Any] = Field(default_factory=dict)
+    query: str | None = None  # shorthand for args.query on retrieve steps
+    for_each: str | None = None
+    when: str | None = None  # include only if this slot is set
+    unless: str | None = None  # include only if this slot is NOT set
+    depends_on: list[str] = Field(default_factory=list)
+    confirm: bool | None = None  # default: the tool's side_effect
+
+    @model_validator(mode="after")
+    def _one_kind(self) -> "PlanStepDef":
+        kinds = [k for k in ("tool", "retrieve", "reply") if getattr(self, k)]
+        if len(kinds) != 1:
+            raise ValueError(f"a plan step needs exactly one of tool/retrieve/reply, got {kinds or 'none'}")
+        if self.query is not None:
+            if not self.retrieve:
+                raise ValueError("`query` is only valid on retrieve steps")
+            self.args = {"query": self.query, **self.args}
+        if self.id is None:
+            self.id = (self.tool or self.retrieve or self.reply or "").replace(".", "_")
+        return self
+
+    @property
+    def kind(self) -> Literal["tool", "retrieve", "reply"]:
+        if self.tool:
+            return "tool"
+        return "retrieve" if self.retrieve else "reply"
+
+    @property
+    def target(self) -> str:
+        return self.tool or self.retrieve or self.reply or ""
+
+
 class IntentDef(LabelDef):
-    pass
+    slots: dict[str, Literal["required", "optional"]] = Field(default_factory=dict)
+    plan: list[PlanStepDef] = Field(default_factory=list)
+
+    @property
+    def required_slots(self) -> list[str]:
+        return [s for s, r in self.slots.items() if r == "required"]
+
+
+def _arg_refs(value: Any) -> set[str]:
+    """Slot names referenced by a template arg value."""
+    if isinstance(value, str):
+        if value.startswith("$"):
+            return {value[1:]}
+        return set(_REF_RE.findall(value))
+    if isinstance(value, dict):
+        return set().union(*(_arg_refs(v) for v in value.values())) if value else set()
+    if isinstance(value, list):
+        return set().union(*(_arg_refs(v) for v in value)) if value else set()
+    return set()
+
+
+def _check_plans(
+    intents: list[IntentDef], slots: dict[str, SlotDef], tools: dict[str, ToolDef], retrievers: dict[str, RetrieverDef]
+) -> None:
+    """Fail at load time, not at runtime, on any dangling reference in a plan."""
+    for intent in intents:
+        for s in intent.slots:
+            if s not in slots:
+                raise ValueError(f"intent {intent.name!r}: unknown slot {s!r} (declare it under top-level `slots:`)")
+        seen: set[str] = set()
+        for step in intent.plan:
+            where = f"intent {intent.name!r}, step {step.id!r}"
+            if step.id in seen:
+                raise ValueError(f"{where}: duplicate step id")
+            bad_deps = [d for d in step.depends_on if d not in seen]
+            if bad_deps:
+                raise ValueError(f"{where}: depends_on {bad_deps} must name earlier steps")
+            seen.add(step.id)
+            _check_step(where, step, intent, slots, tools, retrievers)
+
+
+def _check_step(
+    where: str,
+    step: PlanStepDef,
+    intent: IntentDef,
+    slots: dict[str, SlotDef],
+    tools: dict[str, ToolDef],
+    retrievers: dict[str, RetrieverDef],
+) -> None:
+    if step.tool and step.tool not in tools:
+        raise ValueError(f"{where}: unknown tool {step.tool!r} (declare it under `tools:`)")
+    if step.retrieve and step.retrieve not in retrievers:
+        raise ValueError(f"{where}: unknown retriever {step.retrieve!r} (declare it under `retrievers:`)")
+    missing = set(tools[step.tool].required_args) - set(step.args) if step.tool else set()
+    if missing:
+        raise ValueError(f"{where}: tool {step.tool!r} requires args {sorted(missing)}")
+    if step.for_each and (step.for_each not in intent.slots or slots[step.for_each].type != "list"):
+        raise ValueError(f"{where}: for_each must name a list slot of this intent")
+    allowed = set(intent.slots) | ({"item"} if step.for_each else set())
+    bad_refs = sorted((_arg_refs(step.args) | {r for r in (step.when, step.unless) if r}) - allowed)
+    if bad_refs:
+        raise ValueError(f"{where}: references {bad_refs}, which are not slots of this intent")
 
 
 class GuardrailDef(LabelDef):
@@ -73,6 +218,11 @@ class ProjectSpec(BaseModel):
     languages: list[str] = Field(default_factory=lambda: ["en"])
     history: HistoryConfig = Field(default_factory=HistoryConfig)
     core: CoreOverrides = Field(default_factory=CoreOverrides)
+    # Planning (optional): slots are shared by intents; tools and retrievers are what plan
+    # steps may call. The library only plans — the caller's executor runs the steps.
+    slots: dict[str, SlotDef] = Field(default_factory=dict)
+    tools: dict[str, ToolDef] = Field(default_factory=dict)
+    retrievers: dict[str, RetrieverDef] = Field(default_factory=dict)
     intents: list[IntentDef]
 
 
@@ -84,6 +234,9 @@ class Taxonomy(BaseModel):
     history: HistoryConfig
     guardrails: list[GuardrailDef]
     intents: list[IntentDef]  # universal + project
+    slots: dict[str, SlotDef] = Field(default_factory=dict)
+    tools: dict[str, ToolDef] = Field(default_factory=dict)
+    retrievers: dict[str, RetrieverDef] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _unique_names(self) -> "Taxonomy":
@@ -92,7 +245,12 @@ class Taxonomy(BaseModel):
             if label.name in seen:
                 raise ValueError(f"duplicate label {label.name!r} (project intents may not reuse built-in names)")
             seen.add(label.name)
+        _check_plans(self.intents, self.slots, self.tools, self.retrievers)
         return self
+
+    @property
+    def has_plans(self) -> bool:
+        return any(i.plan for i in self.intents)
 
     # -- lookup -----------------------------------------------------------------
     @property
@@ -144,6 +302,9 @@ class Taxonomy(BaseModel):
             history=spec.history,
             guardrails=guardrails,
             intents=[*universal, *project_intents],
+            slots=spec.slots,
+            tools=spec.tools,
+            retrievers=spec.retrievers,
         )
 
     @classmethod

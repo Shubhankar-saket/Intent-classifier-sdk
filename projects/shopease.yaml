@@ -14,6 +14,70 @@ core:
   disable_intents: []
   guardrail_actions: {}
 
+# ---------------------------------------------------------------------------- planning
+# Optional. Slots are shared by intents; plan steps may only call the tools and retrievers
+# declared here (checked when the file loads). The library plans; your executor runs steps.
+slots:
+  order_id:
+    type: string
+    pattern: "[0-9]{4,6}"
+    description: ShopEase order number, 4-6 digits.
+    ask: Which order is this about? Please share the order number.
+  items:
+    type: list
+    description: Specific items within an order that the request is about (e.g. "the shoes").
+  change_field:
+    type: enum
+    values: [delivery_address, size, colour, quantity, items, contact_phone, other]
+    description: Which part of the order the customer wants to change.
+    ask: What would you like to change on the order?
+  new_value:
+    type: string
+    grounded: true   # must appear in the conversation: never execute a change the customer didn't state
+    description: >-
+      What the customer wants it changed TO, copied exactly as they wrote it ("M", "blue", "my office in
+      Whitefield"). null if they haven't said the new value yet, even if they said what to change.
+    ask: What should it be changed to?
+  reason:
+    type: string
+    description: Why the customer wants to return the item, if they said.
+  products:
+    type: list
+    description: Product names or models the customer asks about, one per item ("iPhone 15", "black hoodie").
+    ask: Which product are you asking about?
+  aspect:
+    type: string
+    description: What they want to know about the product (size, battery, material, price, stock...).
+  coupon_code:
+    type: string
+    grounded: true
+    max_length: 30
+    description: A coupon or discount code exactly as the customer typed it.
+  search_query:
+    type: string
+    max_length: 300
+    description: >-
+      The customer's question rewritten as a short standalone search query for the help centre,
+      resolving references to earlier turns ("what about electronics?" -> "return policy electronics").
+    ask: Could you tell me a bit more about what you'd like to know?
+
+tools:
+  orders.get:          {description: Fetch an order and its status., required_args: [order_id]}
+  orders.cancel:       {description: Cancel an order or some of its items., required_args: [order_id], side_effect: true}
+  orders.modify:       {description: Change an unshipped order., required_args: [order_id, field, value], side_effect: true}
+  shipments.track:     {description: Live shipment status and ETA., required_args: [order_id]}
+  delivery.open_case:  {description: Open a delivery investigation with the courier., required_args: [order_id], side_effect: true}
+  returns.create:      {description: Create a return or exchange request and schedule pickup., required_args: [order_id], side_effect: true}
+  refunds.status:      {description: Refund state and expected credit date., required_args: [order_id]}
+  payments.lookup:     {description: Payment attempts for one order., required_args: [order_id]}
+  payments.recent:     {description: The customer's recent payment attempts.}
+  coupons.validate:    {description: Check a coupon code and why it may not apply., required_args: [code]}
+
+retrievers:
+  catalog:     {description: Product catalogue — specs, sizes, materials, price, stock.}
+  help_center: {description: Help-centre articles on store policies.}
+  offers:      {description: Current offers, sales and bank/cashback promotions.}
+
 intents:
   - name: order.track
     description: Wants the status, location or expected delivery date of an order that is on its way.
@@ -27,6 +91,10 @@ intents:
     negative_examples:
       - it says delivered but I never got it
       - cancel my order
+    slots: {order_id: required}
+    plan:
+      - tool: shipments.track
+        args: {order_id: $order_id}
 
   - name: order.cancel
     description: Wants to cancel an order (or part of one) that has been placed.
@@ -38,6 +106,15 @@ intents:
       - stop my order, I don't need it anymore
     negative_examples:
       - I want to return the shoes I received
+    slots: {order_id: required, items: optional}
+    plan:
+      - id: lookup
+        tool: orders.get
+        args: {order_id: $order_id}
+      - id: cancel
+        tool: orders.cancel
+        args: {order_id: $order_id, items: $items}
+        depends_on: [lookup]
 
   - name: order.modify
     description: Wants to change an existing order before it ships — delivery address, size, colour, quantity or items.
@@ -50,6 +127,15 @@ intents:
     negative_examples:
       - how do I update my address in my profile
       - I want to exchange the shoes I received for a bigger size
+    slots: {order_id: required, change_field: required, new_value: required}
+    plan:
+      - id: lookup
+        tool: orders.get
+        args: {order_id: $order_id}
+      - id: modify
+        tool: orders.modify
+        args: {order_id: $order_id, field: $change_field, value: $new_value}
+        depends_on: [lookup]
 
   - name: delivery.problem
     description: >-
@@ -64,6 +150,15 @@ intents:
     negative_examples:
       - where is my order?
       - the box arrived crushed and the phone screen is broken
+    slots: {order_id: required}
+    plan:
+      - id: track
+        tool: shipments.track
+        args: {order_id: $order_id}
+      - id: open_case
+        tool: delivery.open_case
+        args: {order_id: $order_id}
+        depends_on: [track]
 
   - name: product.damaged_or_wrong
     description: Received an item that is damaged, defective, used, incomplete or not what was ordered.
@@ -76,6 +171,10 @@ intents:
       - the charger was missing from the box
     negative_examples:
       - I don't like the colour, I want to return it
+    slots: {order_id: required, items: optional}
+    plan:
+      - tool: returns.create
+        args: {order_id: $order_id, items: $items, reason: damaged_or_wrong, priority: high}
 
   - name: return.request
     description: Wants to return or exchange an item they received (changed mind, fit, didn't like it), or asks how to start one.
@@ -88,6 +187,15 @@ intents:
     negative_examples:
       - what is your return policy for electronics?
       - where is my refund for the return I sent
+    slots: {order_id: required, items: optional, reason: optional}
+    plan:
+      - id: policy
+        retrieve: help_center
+        query: "return eligibility {items}"
+      - id: create
+        tool: returns.create
+        args: {order_id: $order_id, items: $items, reason: $reason}
+        depends_on: [policy]
 
   - name: refund.status
     description: Asks about a refund that is expected — when it will arrive, why it hasn't, or how much.
@@ -99,6 +207,10 @@ intents:
       - why did I only get half my money back
     negative_examples:
       - I was charged twice for one order
+    slots: {order_id: required}
+    plan:
+      - tool: refunds.status
+        args: {order_id: $order_id}
 
   - name: payment.issue
     description: >-
@@ -115,6 +227,13 @@ intents:
       - where is my refund
       - can I pay with EMI on this phone
       - do you accept Amex cards
+    slots: {order_id: optional}
+    plan:
+      - tool: payments.lookup
+        args: {order_id: $order_id}
+        when: order_id
+      - tool: payments.recent
+        unless: order_id
 
   - name: account.access
     description: Can't log in or access their account — forgotten password, OTP not received, account locked or hacked.
@@ -126,6 +245,8 @@ intents:
       - someone else is using my account
     negative_examples:
       - change the email on my account
+    plan:
+      - reply: account_access_help
 
   - name: account.update
     description: Wants to change profile details — name, email, phone, saved addresses, notification settings — or delete the account.
@@ -137,6 +258,8 @@ intents:
       - please delete my account
     negative_examples:
       - change the delivery address on my current order
+    plan:
+      - reply: account_settings_help
 
   - name: product.info
     description: Questions about a product — specs, sizing, materials, compatibility, price, availability, restock.
@@ -149,6 +272,12 @@ intents:
       - is the watch waterproof
     negative_examples:
       - the watch I received stopped working
+    slots: {products: required, aspect: optional}
+    plan:
+      - id: lookup
+        retrieve: catalog
+        for_each: products
+        query: "{item} {aspect}"
 
   - name: promo.coupon
     description: Coupons, discount codes, offers, sales, cashback and loyalty points.
@@ -158,6 +287,14 @@ intents:
       - when is the next big sale
       - I didn't get the cashback I was promised
       - how do I use my reward points
+    slots: {coupon_code: optional, products: optional}
+    plan:
+      - tool: coupons.validate
+        args: {code: $coupon_code}
+        when: coupon_code
+      - retrieve: offers
+        query: "current offers {products}"
+        unless: coupon_code
 
   - name: store.policy
     description: >-
@@ -174,3 +311,7 @@ intents:
     negative_examples:
       - I want to return the shoes
       - my EMI payment failed but money was deducted
+    slots: {search_query: required}
+    plan:
+      - retrieve: help_center
+        query: "{search_query}"

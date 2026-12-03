@@ -1,4 +1,4 @@
-"""intent-classify CLI.
+"""intent-classify CLI (also installed as ``ic``).
 
 classify | eval | report | gate | check-leakage | fetch-benchmarks | generate | review | promote
 Reads credentials from ./.env (never overriding variables already set).
@@ -57,11 +57,26 @@ def _cmd_classify(a: argparse.Namespace) -> None:
     print(clf.classify(a.message, history).model_dump_json(indent=2))
 
 
+def _project_datasets(patterns: list[str]) -> list[str]:
+    """Expand globs, ignoring stale local copies of the packaged core suites."""
+    from .evals.dataset import CORE_SUITES
+
+    paths = _expand(patterns)
+    stale = [p for p in paths if Path(p).stem in CORE_SUITES]
+    if stale:
+        print(f"note: ignoring {stale}; core suites ship with the package (use --no-core to skip them)")
+    return [p for p in paths if p not in stale]
+
+
 def _cmd_eval(a: argparse.Namespace) -> None:
     from .evals import load_cases, run_eval, write_report
+    from .evals.dataset import load_core_cases
 
     taxonomy = Taxonomy.from_yaml(a.project)
-    cases = load_cases(_expand(a.datasets))
+    core = [] if a.no_core else load_core_cases(taxonomy)
+    cases = core + (load_cases(_project_datasets(a.datasets)) if a.datasets else [])
+    if not cases:
+        sys.exit("no cases: pass --datasets or drop --no-core")
     if a.tags:
         wanted = set(a.tags.split(","))
         cases = [c for c in cases if wanted & set(c.tags)]
@@ -117,7 +132,10 @@ def _cmd_generate(a: argparse.Namespace) -> None:
     from .evals.generate import generate_candidates, write_jsonl
 
     taxonomy = Taxonomy.from_yaml(a.project)
-    existing = [c.message for c in load_cases(_expand(a.existing))] if a.existing else []
+    from .evals.dataset import core_suite_paths
+
+    existing_paths = [*map(str, core_suite_paths()), *(_project_datasets(a.existing) if a.existing else [])]
+    existing = [c.message for c in load_cases(existing_paths)]
     llm = _make_llm(a)
     if llm is None:
         sys.exit("generate needs an LLM")
@@ -198,7 +216,8 @@ def main(argv: list[str] | None = None) -> None:
 
     e = sub.add_parser("eval", help="run eval suites and write JSON + HTML report")
     e.add_argument("--project", required=True)
-    e.add_argument("--datasets", nargs="+", required=True, help="JSONL files or globs")
+    e.add_argument("--datasets", nargs="+", default=[], help="your project's JSONL files or globs")
+    e.add_argument("--no-core", action="store_true", help="skip the packaged core suites (guardrails, universal)")
     e.add_argument("--systems", default="zero_shot,rules,embeddings,full_no_history,full")
     e.add_argument("--embedder", default="hashing")
     e.add_argument("--tags", help="only cases with any of these comma-separated tags")
