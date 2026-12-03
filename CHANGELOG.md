@@ -19,6 +19,24 @@ assistant blocks. `ClassificationResult.taxonomy_version` records the `CORE_VERS
 
 Before 1.0.0, minor versions may still contain breaking changes. Each one is called out under **Breaking**.
 
+## [0.2.1] - 2026-12-03
+
+Documentation release: no behaviour changes.
+
+### Changed
+- The README (also the PyPI page) now leads with what the library is for: write only your own intents, and get
+  the guardrails and conversational intents built in. A new "Add your own intents" section has a complete minimal
+  project, the results it produces, the list of built-ins with their default actions, how to override them, and
+  tips for writing intents.
+- The quick start no longer depends on `projects/shopease.yaml`, which isn't in the installed package.
+
+### Fixed
+- The README showed `flags[]` at the top level of the result; they are in `guardrail.flags`.
+
+### Added
+- `tests/test_readme.py` loads the README's example project and checks its offline results, so the example can't
+  silently go stale.
+
 ## [0.2.0] - 2026-12-03
 
 First public release.
