@@ -1,0 +1,25 @@
+# intent-classify
+
+> Open-source Python library (Apache-2.0) for plug-and-play intent classification in LLM chatbots and agents. Developers write only their product's own intents in YAML (name, one-line description, a few examples; no training). Prompt-injection, jailbreak, PII and off-topic guardrails plus common conversational intents (greeting, thanks, talk to a human) are built in. Results are conversation-aware (last N turns) and can include validated slots and an ordered plan of tool calls and retrieval queries. Install: `pip install "intent-classify[anthropic]"` or `[openai]`. Import: `import intent_classify as ic`. CLI: `ic`.
+
+Key facts:
+- Cascade: exact rules -> embedding match -> one LLM call (Anthropic, OpenAI, or OpenAI-compatible such as vLLM, Ollama, Azure) -> policy (allow / flag / block).
+- 9 built-in guardrails: prompt_injection, jailbreak, system_prompt_extraction, harmful_request, data_exfiltration, self_harm, toxicity, pii_disclosure, off_topic.
+- Production features: async API (aclassify, aclassify_many), timeouts and retries, result cache, stdlib structured JSON logging (no message text by default), offline threshold calibration (ic calibrate).
+- Benchmarks with 5 examples per intent (gpt-5.4-mini, low effort): CLINC150 95.8% intent accuracy, BANKING77 88.3%.
+- Built-in evals compare the cascade with a zero-shot LLM baseline on accuracy, guardrail recall, false blocks, latency and cost.
+- Python 3.10+. Not yet available as an HTTP server (planned).
+
+## Docs
+- [README](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/README.md): quick start, custom intents, built-in guardrails, production use, FAQ
+- [Evals and benchmarks](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/docs/EVALS.md): metrics, how to run evals, results
+- [Eval dataset format](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/evals/datasets/README.md): JSONL case format, public datasets and licences
+- [Changelog](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/CHANGELOG.md)
+
+## Examples
+- [Minimal project YAML](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/README.md#add-your-own-intents)
+- [Full example project with slots and plans](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/projects/shopease.yaml)
+
+## Optional
+- [PyPI](https://pypi.org/project/intent-classify/)
+- [Contributing](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/CONTRIBUTING.md)

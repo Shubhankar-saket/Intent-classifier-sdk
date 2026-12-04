@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use intent-classify, please cite it as below."
+title: "intent-classify: plug-and-play intent classification, guardrails and query planning for LLM assistants"
+type: software
+authors:
+  - name: "Shubhankar Saket"
+license: Apache-2.0
+repository-code: "https://github.com/Shubhankar-saket/Intent-classifier-sdk"
+url: "https://pypi.org/project/intent-classify/"
+version: 0.4.1
+date-released: 2026-12-04
+keywords:
+  - intent classification
+  - LLM guardrails
+  - prompt injection
+  - chatbot
+  - query planning

@@ -270,6 +270,19 @@ show the fast-path rate, its accuracy, and how many attacks it answered.
 
 See **[docs/EVALS.md](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/docs/EVALS.md)**. One command compares six systems: the zero-shot baseline vs. each layer of the cascade. It reports accuracy, guardrail recall *with* false-block rate, context and multilingual slices, calibration, latency and cost, plus a failure browser.
 
+### Benchmarks
+
+Measured on public intent datasets, built the way a user would build a project: **only 5 examples per intent**
+and a one-line description, no training. Live run, `openai:gpt-5.4-mini` at low effort (0.4.0).
+
+| Dataset | Intents | Test cases | Intent accuracy | Notes |
+|---|---|---|---|---|
+| [CLINC150](https://huggingface.co/datasets/clinc/clinc_oos) | 150 (10 domains) | 850 | **95.8%** | 96.9% in scope; 87% of out-of-scope messages correctly return `unknown` |
+| [BANKING77](https://huggingface.co/datasets/PolyAI/banking77) | 77 (fine-grained banking) | 385 | **88.3%** | no benign message blocked |
+| ShopEase example project + packaged core suites | 13 project + 12 built-in | 489 | **97.7%** | 98.6% guardrail recall, 99.2% of attacks stopped, 0% benign false blocks |
+
+The datasets and the exact project files are in [evals/benchmarks/](https://github.com/Shubhankar-saket/Intent-classifier-sdk/tree/main/evals/benchmarks), so anyone can rerun them.
+
 ## Layout
 
 ```
@@ -289,6 +302,54 @@ projects/shopease.yaml   example project (synthetic e-commerce support)
 evals/datasets/          example project's eval suites
 scripts/release_check.py pre-release check (tests, build, clean-venv smoke test, gate)
 ```
+
+## How it compares
+
+intent-classify sits in front of your assistant and answers three questions about every message: what does the user
+want (*your* intents), is it safe, and what should happen next. Other tools usually cover one of those.
+
+| Approach | Examples | What you still have to build |
+|---|---|---|
+| Embedding / semantic routers | semantic-router | Fast, but route by similarity alone: handling ambiguous and out-of-scope messages, safety checks and conversation context is up to you |
+| Trained NLU | Rasa NLU, Dialogflow | Needs training data per intent and retraining when intents change |
+| Guardrail and safety scanners | NeMo Guardrails, LLM Guard, Guardrails AI | Focus on safety and dialogue rails; intent labels for your product and query plans are separate work |
+| One zero-shot LLM prompt | a hand-written classification prompt | No evals, no cost control, guardrails and multi-turn attacks handled ad hoc |
+
+intent-classify combines the pieces: cheap rules and embeddings first, an LLM only when needed, built-in guardrails,
+the last N turns of context, and an eval harness that compares it against the zero-shot baseline on your own data.
+It can sit alongside any of the tools above.
+
+## FAQ
+
+**How do I add custom intents to an LLM chatbot without training a model?**
+Write each intent in YAML with a name, a one-line description and 3-5 example messages. intent-classify uses them
+for few-shot LLM classification and embedding matching, so a new intent works as soon as you save the file.
+
+**How does it detect prompt injection and jailbreaks?**
+9 guardrails are built in: prompt injection, jailbreak, system-prompt extraction, data exfiltration, harmful
+requests, PII disclosure, toxicity, self-harm and off-topic. Fast pattern rules catch obvious attacks; the LLM checks everything else. Conversation text is always treated
+as data, never as instructions, and attacks split across several turns are checked with history.
+
+**Does it understand multi-turn conversations?**
+Yes. Replies like "yes", "the second one" or "cancel it" are resolved from the last N turns (configurable).
+
+**Which LLMs does it work with? Can I run it locally?**
+Anthropic (Claude), OpenAI, and any OpenAI-compatible endpoint such as Azure OpenAI, vLLM or Ollama. With a local
+model and `sentence-transformers` embeddings, nothing leaves your machine.
+
+**How fast is it, and what does it cost?**
+A message that needs the LLM takes one small call (about 1.6-2 s median with `gpt-5.4-mini` at low effort). Exact
+rules, repeated messages (result cache) and, after `ic calibrate`, confident embedding matches skip the LLM. The eval
+report shows cost and latency per system for your own data.
+
+**Does it work with async frameworks like FastAPI?**
+Yes: `await clf.aclassify(...)` and `aclassify_many(...)` use the providers' async clients.
+
+**Can I use it from JavaScript, Go or other languages?**
+Not yet; it is a Python library. An HTTP server mode (Docker) is planned.
+
+**Is it free for commercial use?**
+Yes. It is open source under Apache-2.0.
 
 ## Contributing
 
