@@ -5,15 +5,17 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "intent-classify"
 dynamic = ["version"]
-description = "Conversation-aware intent classification, guardrails and query planning for LLM assistants. Intents in YAML, evals built in."
+description = "Plug-and-play intent classification for LLM chatbots and agents: your own intents in YAML (no training), built-in prompt-injection, jailbreak and PII guardrails, multi-turn context, query planning and evals."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Shubhankar Saket" }]
 requires-python = ">=3.10"
 keywords = [
-    "intent-classification", "guardrails", "prompt-injection", "llm", "chatbot",
-    "query-planning", "slot-filling", "evaluation", "anthropic", "openai",
+    "intent-classification", "intent-detection", "intent-recognition", "nlu", "semantic-router", "llm-router",
+    "guardrails", "llm-guardrails", "prompt-injection", "jailbreak-detection", "pii-detection", "ai-safety",
+    "llm", "chatbot", "conversational-ai", "ai-agents", "rag", "query-planning", "slot-filling",
+    "few-shot", "zero-shot", "evaluation", "anthropic", "claude", "openai",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -25,7 +27,10 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Topic :: Communications :: Chat",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Security",
+    "Topic :: Text Processing :: Linguistic",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Typing :: Typed",
 ]
@@ -44,7 +49,9 @@ dev = ["pytest>=8", "anthropic>=1,<2", "openai>=1.40", "build>=1", "twine>=5"]
 
 [project.urls]
 Homepage = "https://github.com/Shubhankar-saket/Intent-classifier-sdk"
+Documentation = "https://github.com/Shubhankar-saket/Intent-classifier-sdk#readme"
 Repository = "https://github.com/Shubhankar-saket/Intent-classifier-sdk"
+Benchmarks = "https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/docs/EVALS.md"
 Issues = "https://github.com/Shubhankar-saket/Intent-classifier-sdk/issues"
 Changelog = "https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/CHANGELOG.md"
 

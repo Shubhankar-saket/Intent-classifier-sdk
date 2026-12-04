@@ -19,6 +19,18 @@ assistant blocks. `ClassificationResult.taxonomy_version` records the `CORE_VERS
 
 Before 1.0.0, minor versions may still contain breaking changes. Each one is called out under **Breaking**.
 
+## [0.4.1] - 2026-12-05
+
+Docs and package metadata only. No code or behaviour change.
+
+### Changed
+- PyPI description, keywords and classifiers say what the library does in the terms people search for (intent
+  detection, semantic router, prompt-injection, jailbreak and PII guardrails).
+- README: a **Benchmarks** table (CLINC150, BANKING77, ShopEase), a **How it compares** section and an **FAQ**.
+
+### Added
+- `llms.txt`, a short summary for AI tools, and `CITATION.cff`.
+
 ## [0.4.0] - 2026-12-04
 
 Production basics. No shared-guardrail change (`CORE_VERSION` stays 0.2.0).
