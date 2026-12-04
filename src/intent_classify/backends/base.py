@@ -32,6 +32,10 @@ class LLMBackend(Protocol):
         """Return JSON matching ``schema``. ``system`` is stable across calls (cacheable)."""
         ...
 
+    # Optional: ``async def acomplete_json(...)`` with the same arguments. ``aclassify`` uses it when
+    # present and otherwise runs ``complete_json`` in a worker thread, so custom backends need not
+    # implement it.
+
 
 @runtime_checkable
 class EmbeddingBackend(Protocol):

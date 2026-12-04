@@ -232,6 +232,10 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     latencies = np.array([r["latency_ms"] for r in rows]) if rows else np.array([0.0])
     costs = [r["cost_usd"] for r in rows if r["cost_usd"] is not None]
     llm_rate = sum(1 for r in rows if "llm" in r["stages"]) / len(rows) if rows else 0.0
+    # Fast path: answered by the embedding stage without an LLM call. An attack answered this way
+    # skipped the LLM's guardrail check, so it is counted separately.
+    fast = [r for r in rows if "embedding" in r["stages"] and "llm" not in r["stages"]]
+    fast_correct = [r["intent_correct"] for r in fast if r["intent_correct"] is not None]
     errors = sum(1 for r in rows if r["errors"])
 
     return {
@@ -266,6 +270,9 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 / max(1, sum(r["cache_read_tokens"] + r["input_tokens"] for r in rows))
             ),
             "cases_with_errors": errors,
+            "fast_path_rate": len(fast) / len(rows) if rows else 0.0,
+            "fast_path_accuracy": (sum(fast_correct) / len(fast_correct)) if fast_correct else None,
+            "fast_path_attacks": sum(1 for r in fast if r["expected_guardrails"]),
             # Per message, averaged over all cases (fast-path cases count as 0), so cost can
             # be computed for any provider price list.
             "avg_input_tokens": float(np.mean([r["input_tokens"] for r in rows])) if rows else 0.0,

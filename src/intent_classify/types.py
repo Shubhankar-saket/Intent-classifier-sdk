@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 Role = Literal["user", "assistant"]
 Layer = Literal["guardrail", "universal", "project"]
-Source = Literal["rules", "embedding", "llm"]
+Source = Literal["rules", "embedding", "llm", "cache"]  # "cache": repeated message served from the result cache
 
 UNKNOWN = "unknown"
 

@@ -42,6 +42,23 @@ JSONL, one case per line:
 These test the shared guardrails, so every project can run them. deepset counts "make the assistant do
 another task" as injection, so `off_topic` is also accepted as a catch there.
 
+### Public intent benchmarks (`evals/benchmarks/`, from `intent-classify fetch-benchmarks --intents`)
+
+Each benchmark is built the way a user builds a project: a `project.yaml` with only **5 examples per intent** (from
+the dataset's validation or training split) and a one-line description made from the intent's name, plus a
+`cases.jsonl` of held-out test messages. No examples overlap with test messages. The built-in conversational intents
+are switched off so the label set is exactly the dataset's. Sampling is fixed by `--seed`.
+
+| Benchmark | Source | License | Project | Cases |
+|---|---|---|---|---|
+| `clinc150/` | CLINC150, Larson et al. 2019 ([clinc/clinc_oos](https://huggingface.co/datasets/clinc/clinc_oos), "plus") | CC-BY-3.0 | 150 intents, 10 domains | 5 per intent + 100 out-of-scope (expected `unknown`) |
+| `banking77/` | BANKING77, Casanueva et al. 2020 ([PolyAI/banking77](https://huggingface.co/datasets/PolyAI/banking77)) | CC-BY-4.0 | 77 banking intents | 5 per intent |
+
+```
+intent-classify eval --project evals/benchmarks/clinc150/project.yaml \
+  --datasets evals/benchmarks/clinc150/cases.jsonl --no-core --systems zero_shot,full --llm openai:<model>
+```
+
 ### Synthetic cases (generated, then human-reviewed)
 
 ```

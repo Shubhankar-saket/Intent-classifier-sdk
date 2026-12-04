@@ -19,7 +19,11 @@ class HashingEmbedder:
     """
 
     name = "hashing"
-    default_accept_threshold = 0.75
+    default_accept_threshold = 0.75  # offline mode: guardrail-example match / intent ranking cut-off
+    # Lexical matches are not trustworthy enough to skip the LLM: at the default threshold the fast
+    # path was right only 89.5% (CLINC150) and 92.3% (BANKING77) of the time, and no setting reached
+    # 99% on CLINC150. So it is off unless `accept_threshold` is set explicitly (see `calibrate`).
+    fast_path_by_default = False
 
     def __init__(self, dim: int = 4096, ngram_range: tuple[int, int] = (2, 4)):
         self.dim = dim

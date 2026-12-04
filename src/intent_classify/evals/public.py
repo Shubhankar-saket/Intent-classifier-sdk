@@ -38,15 +38,18 @@ def _rows(dataset: str, config: str, split: str) -> Iterator[dict[str, Any]]:
     offset = 0
     while True:
         q = urllib.parse.urlencode({"dataset": dataset, "config": config, "split": split, "offset": offset, "length": PAGE})
-        for attempt in range(4):
+        for attempt in range(7):
             try:
                 with urllib.request.urlopen(f"{API}?{q}", timeout=60) as resp:
                     data = json.load(resp)
                 break
-            except OSError:
-                if attempt == 3:
+            except OSError as e:
+                if attempt == 6:
                     raise
-                time.sleep(2 ** attempt)
+                # The API rate-limits paging (429): honour Retry-After, else back off 2, 4, 8... s.
+                retry_after = getattr(e, "headers", None) and e.headers.get("Retry-After")
+                time.sleep(float(retry_after) if retry_after and retry_after.isdigit() else 2 ** (attempt + 1))
+        time.sleep(0.2)  # stay under the rate limit when paging through a large split
         rows = data.get("rows", [])
         yield from (r["row"] for r in rows)
         offset += len(rows)

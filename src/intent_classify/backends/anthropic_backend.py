@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -32,6 +33,7 @@ class AnthropicBackend:
         max_tokens: int = 4096,
         fallbacks: bool = True,
         client: Any = None,
+        async_client: Any = None,
         **client_kwargs: Any,
     ):
         import anthropic
@@ -41,9 +43,38 @@ class AnthropicBackend:
         self.max_tokens = max_tokens  # headroom for thinking, which counts against it
         self.fallbacks = fallbacks and model in _FALLBACK_MODELS
         self._anthropic = anthropic
+        # timeout / max_retries / base_url / api_key ... reach both the sync and the async client.
         self.client = client or anthropic.Anthropic(**client_kwargs)
+        self._client_kwargs = client_kwargs
+        self._custom_client = client is not None
+        self._async_client: Any = async_client
 
     def complete_json(self, system: str, user: str, schema: dict[str, Any], schema_name: str) -> LLMResponse:
+        try:
+            resp = self.client.beta.messages.create(**self._request(system, user, schema))
+        except self._anthropic.APIError as e:
+            raise self._error(e) from e
+        return self._parse(resp)
+
+    async def acomplete_json(self, system: str, user: str, schema: dict[str, Any], schema_name: str) -> LLMResponse:
+        if self._async_client is None:
+            if self._custom_client:  # a caller's sync client can't be cloned: run it off the event loop
+                return await asyncio.to_thread(self.complete_json, system, user, schema, schema_name)
+            self._async_client = self._anthropic.AsyncAnthropic(**self._client_kwargs)
+        try:
+            resp = await self._async_client.beta.messages.create(**self._request(system, user, schema))
+        except self._anthropic.APIError as e:
+            raise self._error(e) from e
+        return self._parse(resp)
+
+    def _error(self, e: Exception) -> LLMError:
+        if isinstance(e, self._anthropic.BadRequestError):
+            return LLMError(f"anthropic rejected the request: {e.message}")
+        if isinstance(e, self._anthropic.APIStatusError):  # 429/5xx already retried by the SDK
+            return LLMError(f"anthropic API error {e.status_code}: {e.message}")
+        return LLMError(f"anthropic connection error: {e}")
+
+    def _request(self, system: str, user: str, schema: dict[str, Any]) -> dict[str, Any]:
         output_config: dict[str, Any] = {"format": {"type": "json_schema", "schema": schema}}
         if self.effort:
             output_config["effort"] = self.effort
@@ -57,16 +88,9 @@ class AnthropicBackend:
         )
         if self.fallbacks:
             kwargs.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+        return kwargs
 
-        try:
-            resp = self.client.beta.messages.create(**kwargs)
-        except self._anthropic.BadRequestError as e:
-            raise LLMError(f"anthropic rejected the request: {e.message}") from e
-        except self._anthropic.APIStatusError as e:  # 429/5xx already retried by the SDK
-            raise LLMError(f"anthropic API error {e.status_code}: {e.message}") from e
-        except self._anthropic.APIConnectionError as e:
-            raise LLMError(f"anthropic connection error: {e}") from e
-
+    def _parse(self, resp: Any) -> LLMResponse:
         usage = self._usage(resp)
         if resp.stop_reason == "refusal":
             details = getattr(resp, "stop_details", None)

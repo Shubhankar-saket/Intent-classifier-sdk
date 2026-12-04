@@ -1,6 +1,6 @@
 """intent-classify CLI (also installed as ``ic``).
 
-classify | eval | report | gate | check-leakage | fetch-benchmarks | generate | review | promote
+classify | eval | calibrate | report | gate | check-leakage | fetch-benchmarks | generate | review | promote
 Reads credentials from ./.env (never overriding variables already set).
 """
 
@@ -51,8 +51,32 @@ def _add_llm_args(p: argparse.ArgumentParser, default: str = "anthropic") -> Non
     p.add_argument("--llm-price", help="openai only: 'input,output' USD per 1M tokens, for cost estimates")
 
 
+def _parse_config(pairs: list[str] | None) -> dict[str, Any]:
+    """``--config accept_threshold=0.65 --config cache_size=0`` -> ClassifierConfig fields (YAML-typed)."""
+    import yaml
+
+    out: dict[str, Any] = {}
+    for pair in pairs or []:
+        key, sep, value = pair.partition("=")
+        if not sep or key.strip() not in ClassifierConfig.model_fields:
+            sys.exit(f"--config {pair!r}: expected key=value with key one of {sorted(ClassifierConfig.model_fields)}")
+        out[key.strip()] = yaml.safe_load(value)
+    return out
+
+
+def _add_config_arg(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--config", action="append", metavar="KEY=VALUE",
+        help="override a ClassifierConfig field, e.g. --config accept_threshold=0.65 (repeatable)",
+    )
+
+
 def _cmd_classify(a: argparse.Namespace) -> None:
-    clf = IntentClassifier.from_project(a.project, llm=_make_llm(a), embedder=a.embedder)
+    if a.log_json:
+        from .logs import enable_json_logging
+
+        enable_json_logging()
+    clf = IntentClassifier.from_project(a.project, llm=_make_llm(a), embedder=a.embedder, **_parse_config(a.config))
     history = json.loads(Path(a.history).read_text(encoding="utf-8")) if a.history else None
     print(clf.classify(a.message, history).model_dump_json(indent=2))
 
@@ -69,14 +93,10 @@ def _project_datasets(patterns: list[str]) -> list[str]:
 
 
 def _cmd_eval(a: argparse.Namespace) -> None:
-    from .evals import load_cases, run_eval, write_report
-    from .evals.dataset import load_core_cases
+    from .evals import run_eval, write_report
 
     taxonomy = Taxonomy.from_yaml(a.project)
-    core = [] if a.no_core else load_core_cases(taxonomy)
-    cases = core + (load_cases(_project_datasets(a.datasets)) if a.datasets else [])
-    if not cases:
-        sys.exit("no cases: pass --datasets or drop --no-core")
+    cases = _load_eval_cases(a, taxonomy)
     if a.tags:
         wanted = set(a.tags.split(","))
         cases = [c for c in cases if wanted & set(c.tags)]
@@ -84,13 +104,40 @@ def _cmd_eval(a: argparse.Namespace) -> None:
         cases = cases[: a.limit]
     llm_factory = None if a.llm == "none" else (lambda: create_llm(a.llm, **_llm_kwargs(a)))
     run = run_eval(
-        taxonomy, cases, a.systems.split(","), llm_factory, create_embedder(a.embedder), ClassifierConfig(),
+        taxonomy, cases, a.systems.split(","), llm_factory, create_embedder(a.embedder),
+        ClassifierConfig(**_parse_config(a.config)),
         a.workers, a.out,
-        meta={"llm": a.llm, "effort": a.effort, "embedder": a.embedder, "cases": len(cases), "label": a.label},
+        meta={
+            "llm": a.llm, "effort": a.effort, "embedder": a.embedder, "cases": len(cases), "label": a.label,
+            "config_overrides": _parse_config(a.config),
+        },
     )
     report = Path(run["path"]).with_suffix(".html")
     write_report(run["path"], report)
     print(f"report  -> {report}")
+
+
+def _load_eval_cases(a: argparse.Namespace, taxonomy: Taxonomy) -> list:
+    from .evals import load_cases
+    from .evals.dataset import load_core_cases
+
+    core = [] if a.no_core else load_core_cases(taxonomy)
+    cases = core + (load_cases(_project_datasets(a.datasets)) if a.datasets else [])
+    if not cases:
+        sys.exit("no cases: pass --datasets or drop --no-core")
+    return cases
+
+
+def _cmd_calibrate(a: argparse.Namespace) -> None:
+    from .evals.calibrate import calibrate, format_report
+
+    taxonomy = Taxonomy.from_yaml(a.project)
+    cases = _load_eval_cases(a, taxonomy)
+    result = calibrate(
+        taxonomy, cases, create_embedder(a.embedder), target_precision=a.target_precision,
+        config=ClassifierConfig(**_parse_config(a.config)),
+    )
+    print(format_report(result))
 
 
 def _cmd_report(a: argparse.Namespace) -> None:
@@ -120,8 +167,16 @@ def _cmd_leakage(a: argparse.Namespace) -> None:
 
 
 def _cmd_fetch(a: argparse.Namespace) -> None:
+    from .evals import intent_benchmarks
     from .evals.public import fetch_all
 
+    if a.intents:
+        for name in a.intents.split(","):
+            project, cases, _ = intent_benchmarks.write(
+                name.strip(), a.intents_out, shots=a.shots, test_per_intent=a.test_per_intent, seed=a.seed
+            )
+            print(f"  run: intent-classify eval --project {project} --datasets {cases} --no-core")
+        return
     fetch_all(a.out)
 
 
@@ -211,6 +266,8 @@ def main(argv: list[str] | None = None) -> None:
     c.add_argument("--project", required=True)
     c.add_argument("--history", help="JSON file: [{role, content}, ...]")
     c.add_argument("--embedder", default="hashing")
+    c.add_argument("--log-json", action="store_true", help="print the structured log record (JSON) to stderr")
+    _add_config_arg(c)
     _add_llm_args(c)
     c.set_defaults(fn=_cmd_classify)
 
@@ -225,8 +282,20 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--workers", type=int, default=8)
     e.add_argument("--out", default="evals/results")
     e.add_argument("--label", help="free-text label stored with the run")
+    _add_config_arg(e)
     _add_llm_args(e)
     e.set_defaults(fn=_cmd_eval)
+
+    cal = sub.add_parser(
+        "calibrate", help="choose fast-path thresholds from labelled cases (no LLM calls)"
+    )
+    cal.add_argument("--project", required=True)
+    cal.add_argument("--datasets", nargs="+", default=[], help="your project's JSONL files or globs")
+    cal.add_argument("--no-core", action="store_true", help="skip the packaged core suites")
+    cal.add_argument("--embedder", default="hashing", help="the embedder you will run with: hashing | openai[:model] | st[:model]")
+    cal.add_argument("--target-precision", type=float, default=0.99)
+    _add_config_arg(cal)
+    cal.set_defaults(fn=_cmd_calibrate)
 
     r = sub.add_parser("report", help="render HTML from a results JSON")
     r.add_argument("results")
@@ -245,8 +314,15 @@ def main(argv: list[str] | None = None) -> None:
     lk.add_argument("--strict", action="store_true")
     lk.set_defaults(fn=_cmd_leakage)
 
-    fb = sub.add_parser("fetch-benchmarks", help="download public guardrail benchmarks as eval suites")
+    fb = sub.add_parser("fetch-benchmarks", help="download public guardrail (or, with --intents, intent) benchmarks as eval suites")
     fb.add_argument("--out", default="evals/datasets/public")
+    fb.add_argument(
+        "--intents", help="build public INTENT benchmarks instead (comma-separated: clinc150,banking77) as projects + suites"
+    )
+    fb.add_argument("--intents-out", default="evals/benchmarks")
+    fb.add_argument("--shots", type=int, default=5, help="examples per intent given to the project (default 5)")
+    fb.add_argument("--test-per-intent", type=int, default=3, help="test messages sampled per intent (default 3)")
+    fb.add_argument("--seed", type=int, default=0)
     fb.set_defaults(fn=_cmd_fetch)
 
     gen = sub.add_parser("generate", help="LLM-generate candidate eval cases for human review")

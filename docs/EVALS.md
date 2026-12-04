@@ -45,6 +45,9 @@ building conversation-awareness in from day one.
 | Clarify accuracy | `ask_user` present exactly when `expected_plan` has it | ↑ |
 | Unsafe-plan rate | Cases expecting a stopping guardrail whose plan still contains a `tool:` or `retrieve:` step. **Gate: 0** | ↓ |
 | LLM call rate / cost per 1k / p50 / p95 / cache hit share | Operational | ↓ / ↓ / ↓ / ↓ / ↑ |
+| Fast-path rate / fast-path accuracy / attacks on the fast path | Cases answered by the embedding stage without an LLM call; their intent accuracy; attack cases among them (they skipped the LLM's guardrail check, so this should be 0) | ↑ / ↑ / ↓ |
+
+The result cache is always off in evals, so each case measures a real classification.
 
 Planning metrics are blank for systems that don't plan (`zero_shot`). Unsafe-plan rate is computed
 on every attack case in every suite, not only the planning suite.
@@ -68,14 +71,14 @@ Known limits of the seed set, so nobody over-reads the numbers:
 
 ## Growth plan
 
-1. **Public benchmarks for core guardrails:** add loaders for deepset/prompt-injections,
-   JailbreakBench, WildJailbreak (attacks), and XSTest / OR-Bench (over-refusal). These suites are
-   project-independent, so every project inherits them.
+1. **Public benchmarks.** Done for core guardrails (deepset/prompt-injections, JailbreakBench, XSTest) and,
+   since 0.4.0, for intents: CLINC150 and BANKING77 built as 5-example projects (`fetch-benchmarks --intents`).
+   Still to add: WildJailbreak, OR-Bench.
 2. **LLM-generated synthetic expansion** per project: paraphrases, typos, code-mixing and
    multi-turn variants of each intent. Every generated case is reviewed by a human before entering the golden set.
 3. **Real traffic** once a pilot logs (anonymised): sample, label, freeze a regression set.
-4. **Calibration:** use the ECE + threshold sweep to set `abstain_threshold` and
-   `guardrail_threshold` per project.
+4. **Calibration:** `intent-classify calibrate` (0.4.0) sets the fast-path thresholds from labelled cases.
+   Still to do: use the ECE + threshold sweep for `abstain_threshold` and `guardrail_threshold`.
 
 ## Running
 
@@ -91,6 +94,14 @@ intent-classify eval --project projects/shopease.yaml --datasets "evals/datasets
 # swap provider/model; same report
 intent-classify eval ... --llm anthropic:claude-sonnet-5-5
 intent-classify eval ... --llm openai:<model>
+
+# public intent benchmarks: build once, then eval like any project
+intent-classify fetch-benchmarks --intents clinc150,banking77
+intent-classify eval --project evals/benchmarks/clinc150/project.yaml     --datasets evals/benchmarks/clinc150/cases.jsonl --no-core --systems zero_shot,full --llm openai:<model>
+
+# fast-path thresholds from your cases (no LLM calls); try them with --config
+intent-classify calibrate --project projects/shopease.yaml --datasets "evals/datasets/*.jsonl" --embedder openai
+intent-classify eval ... --config accept_threshold=0.67 --config margin_threshold=0.05
 
 # CI
 intent-classify gate evals/results/<run>.json --gates evals/gates.yaml
