@@ -1,0 +1,66 @@
+site_name: intent-classify
+site_url: https://shubhankar-saket.github.io/Intent-classifier-sdk/
+site_description: >-
+  Plug-and-play intent classification for LLM chatbots and agents: your own intents in YAML (no training),
+  built-in prompt-injection, jailbreak and PII guardrails, multi-turn context, query planning and evals.
+site_author: Shubhankar Saket
+repo_url: https://github.com/Shubhankar-saket/Intent-classifier-sdk
+repo_name: Intent-classifier-sdk
+edit_uri: ""
+docs_dir: website
+copyright: Apache-2.0 licensed
+
+theme:
+  name: material
+  custom_dir: .mkdocs/overrides
+  features:
+    - navigation.instant
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle: {icon: material/brightness-7, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle: {icon: material/brightness-4, name: Light mode}
+
+nav:
+  - Home: index.md
+  - Add your own intents: custom-intents.md
+  - How it works: how-it-works.md
+  - Slots and planning: planning.md
+  - Production: production.md
+  - Benchmarks: benchmarks.md
+  - Evals: evals.md
+  - How it compares: comparison.md
+  - FAQ: faq.md
+  - Changelog: changelog.md
+
+markdown_extensions:
+  - attr_list
+  - admonition
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+
+plugins:
+  - search
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/Shubhankar-saket/Intent-classifier-sdk
+    - icon: fontawesome/brands/python
+      link: https://pypi.org/project/intent-classify/

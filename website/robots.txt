@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://shubhankar-saket.github.io/Intent-classifier-sdk/sitemap.xml
