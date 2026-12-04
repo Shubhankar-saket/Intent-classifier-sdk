@@ -109,7 +109,7 @@ core:
 ### Writing good intents
 
 - **Description:** one precise sentence on what the user wants. The LLM reads it, so say where this intent ends and its neighbours begin.
-- **Examples:** 5–8 real-sounding messages per intent, in different phrasings. They drive the fast path (no LLM call when the match is clear) as well as the prompt.
+- **Examples:** 5–8 real-sounding messages per intent, in different phrasings. They go into the LLM prompt and drive the embedding match (offline mode, and the fast path when it's on).
 - **Negative examples:** messages that look like this intent but aren't, especially ones that belong to a neighbour.
 - **Domain:** one or two sentences on what the assistant is for. It drives off-topic detection.
 - **Measure it:** write a few eval cases and run `ic eval` (see "Your own project" below).
@@ -139,7 +139,7 @@ ClassificationResult { guardrail.action, guardrail.flags[], intents[] (primary f
    - Strict regexes catch obvious injection or jailbreak attempts. These are *heuristic*: the LLM can veto them.
    - Validated detectors catch PII, e.g. Luhn-checked card numbers, SSN, PAN, and disclosed passwords or OTPs. These are *deterministic* and always kept.
    - Exact matches handle one-liners like "hi" or "thanks".
-2. **Embeddings.** Nearest neighbour against the intent examples. If the match is clear, nothing looks risky, and the message doesn't depend on context, we answer without an LLM.
+2. **Embeddings.** Nearest neighbour against the intent examples. With a calibrated threshold (see below), a clear match that looks safe and doesn't depend on context is answered without an LLM. Off by default for the lexical hashing embedder.
 3. **LLM.** Gets a structured-output prompt generated from the taxonomy (cached per project) plus the last N turns. It resolves context ("yes" → `order.cancel`) and catches multi-turn attacks.
 4. **Policy.** The guardrail action is the most severe flag at or above the threshold. Below `abstain_threshold`, the primary intent becomes `unknown`.
 
@@ -195,6 +195,65 @@ Not yet built: an LLM planner for open-ended requests that no template covers (s
 `ANTHROPIC_API_KEY` (or an `ant auth login` profile) for `llm="anthropic"`, `OPENAI_API_KEY` for `llm="openai:<model>"`.
 The CLI (`intent-classify`, or the short alias `ic`) also reads them from a local `.env`. `llm=None` / `--llm none`
 runs offline on rules and embeddings only.
+
+## Running it in production
+
+**Async.** `aclassify` has the same steps and result as `classify`, with the LLM call awaited. It works with
+FastAPI and other async servers:
+
+```python
+r = await clf.aclassify("where is my order?", history=turns)
+results = await clf.aclassify_many([(msg, history), ...], concurrency=8)   # keeps input order
+```
+
+The Anthropic and OpenAI backends use the providers' async clients. A custom backend without
+`acomplete_json` runs in a worker thread, so the event loop never blocks.
+
+**Timeouts and retries** go to the provider SDK, for both the sync and the async client:
+
+```python
+clf = ic.IntentClassifier.from_project("my_bot.yaml", llm="openai:<model>",
+                                       llm_options={"timeout": 10, "max_retries": 3})
+```
+
+When the LLM still fails, the result falls back to rules and embeddings and lists the error in `r.errors`
+(`on_llm_error="raise"` raises instead).
+
+**Result cache.** An identical message with identical recent history ("hi", "where is my order?") is answered
+from an in-memory LRU (default 1,024 entries per process) without a second LLM call. `r.stages` then ends with
+`"cache"`. Failed or degraded results are never cached. Set `cache_size=0` to switch it off.
+
+**Structured logging, no extra dependencies.** Every classification emits one record on the standard `logging`
+logger `intent_classify`:
+
+```python
+ic.enable_json_logging()   # or attach ic.JsonFormatter() to your own handler
+```
+```json
+{"ts": "...", "level": "INFO", "event": "classified", "ic": {"path": "llm", "intent": "plan.change",
+ "confidence": 0.98, "action": "allow", "flags": [], "latency_ms": 1612.4, "llm_calls": 1,
+ "input_tokens": 251, "output_tokens": 182, "plan_status": "ready", "embedding_top": "plan.change",
+ "embedding_agrees": true, ...}}
+```
+
+- `path` says how the answer was produced: `rules`, `fast_path`, `cache`, `llm`, `offline` or `fallback`.
+- `embedding_agrees` is a drift signal. If it falls over time, users are phrasing things your examples don't cover.
+- LLM failures are logged as a WARNING (`llm_error`).
+- **Message text is not logged** unless you set `log_messages=True`, since it may contain personal data.
+- The library prints nothing unless your application configures logging.
+
+**Fewer LLM calls: calibrate the fast path.** The embedding fast path answers clear matches without the LLM.
+How far it can be trusted depends on the embedder and your intents, so measure it instead of guessing:
+
+```bash
+ic calibrate --project my_bot.yaml --datasets "evals/datasets/*.jsonl" --embedder openai
+```
+
+It runs no LLM calls. It recommends the thresholds that answer the most cases without the LLM, keeps fast-path
+precision at or above 99%, and never answers an attack case on the fast path. The fast path is **off by default
+for the hashing embedder**: it matches characters, not meaning, and on CLINC150 and BANKING77 its answers were right
+only 89–92% of the time. Setting `accept_threshold` turns it on. Eval reports
+show the fast-path rate, its accuracy, and how many attacks it answered.
 
 ## Your own project
 

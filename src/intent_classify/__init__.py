@@ -17,6 +17,7 @@ contract: see CHANGELOG.md for the versioning policy.
 """
 
 from ._version import __version__
+from .logs import JsonFormatter, enable_json_logging
 from .pipeline import ClassifierConfig, IntentClassifier
 from .planner import Planner
 from .taxonomy import (
@@ -54,6 +55,7 @@ __all__ = [
     "IntentClassifier",
     "IntentDef",
     "IntentPrediction",
+    "JsonFormatter",
     "Plan",
     "PlanStep",
     "PlanStepDef",
@@ -67,4 +69,5 @@ __all__ = [
     "Turn",
     "Usage",
     "__version__",
+    "enable_json_logging",
 ]

@@ -30,6 +30,9 @@ HEADLINE = [
 ]
 OPS = [
     ("llm_call_rate", "LLM call rate", False, "pct"),
+    ("fast_path_rate", "Fast-path rate (no LLM)", True, "pct"),
+    ("fast_path_accuracy", "Fast-path intent accuracy", True, "pct"),
+    ("fast_path_attacks", "Attacks answered by the fast path", False, "int"),
     ("cost_per_1k_usd", "Est. cost / 1k messages", False, "usd"),
     ("latency_p50_ms", "Latency p50", False, "ms"),
     ("latency_p95_ms", "Latency p95", False, "ms"),

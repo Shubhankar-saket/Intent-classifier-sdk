@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..backends.base import LLMBackend
+from ..backends.base import LLMBackend, LLMResponse
 from ..taxonomy import IntentDef, LabelDef, SlotDef, Taxonomy
 from ..types import UNKNOWN, GuardrailFlag, IntentPrediction, Turn, Usage
 
@@ -187,6 +188,18 @@ class LLMStage:
 
     def run(self, message: str, history: list[Turn]) -> LLMOutput:
         resp = self.llm.complete_json(self.system_prompt, build_user_prompt(message, history), self.schema, SCHEMA_NAME)
+        return self._output(resp)
+
+    async def arun(self, message: str, history: list[Turn]) -> LLMOutput:
+        args = (self.system_prompt, build_user_prompt(message, history), self.schema, SCHEMA_NAME)
+        acomplete = getattr(self.llm, "acomplete_json", None)
+        if acomplete is not None:
+            resp = await acomplete(*args)
+        else:  # a custom backend without async support: keep the event loop free
+            resp = await asyncio.to_thread(self.llm.complete_json, *args)
+        return self._output(resp)
+
+    def _output(self, resp: LLMResponse) -> LLMOutput:
         if resp.refusal is not None or resp.data is None:
             return LLMOutput(usage=resp.usage, refusal=resp.refusal or "empty")
         return self.parse(resp.data, resp.usage)

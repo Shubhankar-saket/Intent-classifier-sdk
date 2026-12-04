@@ -45,10 +45,17 @@ def test_exact_rule_match_skips_llm(taxonomy, fake_llm):
 
 def test_embedding_fast_path_skips_llm(taxonomy, fake_llm):
     llm = fake_llm(lambda s, u: llm_answer([("unknown", 0.9)]))
-    clf = make(taxonomy, llm, HashingEmbedder(), plan=False)
+    clf = make(taxonomy, llm, HashingEmbedder(), plan=False, accept_threshold=0.75)
     r = clf.classify("do you have these sneakers in size 10")  # verbatim example
     assert r.top_intent.name == "product.info" and r.top_intent.source == "embedding"
     assert not llm.calls
+
+
+def test_hashing_fast_path_is_off_unless_thresholds_are_set(taxonomy, fake_llm):
+    # Lexical matches were wrong 8-10% of the time on CLINC150/BANKING77, so no fast path by default.
+    llm = fake_llm(lambda s, u: llm_answer([("product.info", 0.9)]))
+    make(taxonomy, llm, HashingEmbedder(), plan=False).classify("do you have these sneakers in size 10")
+    assert len(llm.calls) == 1
 
 
 def test_fast_path_refused_when_plan_needs_an_llm_only_slot(taxonomy, fake_llm):

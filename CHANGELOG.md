@@ -19,6 +19,65 @@ assistant blocks. `ClassificationResult.taxonomy_version` records the `CORE_VERS
 
 Before 1.0.0, minor versions may still contain breaking changes. Each one is called out under **Breaking**.
 
+## [0.4.0] - 2026-12-04
+
+Production basics. No shared-guardrail change (`CORE_VERSION` stays 0.2.0).
+
+### Added
+- **Async API.** `await clf.aclassify(message, history)` and `await clf.aclassify_many(items, concurrency=8)`
+  (results in input order). The OpenAI and Anthropic backends use the SDKs' async clients; custom backends without
+  `acomplete_json` run in a worker thread, so nothing blocks the event loop.
+- **LLM timeouts and retries.** `IntentClassifier.from_project(..., llm_options={"timeout": 10, "max_retries": 2})`,
+  passed to both the sync and async SDK clients.
+- **Result cache.** An in-process LRU cache keyed on the normalised message and history (`cache_size`, default 1024;
+  `0` turns it off). Cached results come back as copies with `"cache"` as the last stage and zero token usage.
+  Errors are never cached. Evals always run with the cache off.
+- **Structured logging (stdlib only).** One `classified` record per message on the `intent_classify` logger, with
+  intent, guardrails, action, path, stages, latency, tokens and `embedding_agrees` (a cheap drift signal) in
+  `record.ic`; an `llm_error` warning when the LLM call fails. `ic.enable_json_logging()` prints JSON lines, and
+  `ic classify --log-json` shows the record. Message text is **not** logged unless `log_messages=True`.
+- **`intent-classify calibrate`.** Chooses fast-path thresholds from your labelled cases with no LLM calls: the
+  setting that answers the most cases without the LLM while keeping precision at the target (default 99%), never
+  fast-pathing an attack case, and needing at least 10 fast-path cases as evidence. Adds a safety margin and
+  re-checks the result.
+- **`--config KEY=VALUE`** on `classify`, `eval` and `calibrate` to override any `ClassifierConfig` field.
+- **Fast-path metrics** in eval reports: `fast_path_rate`, `fast_path_accuracy`, `fast_path_attacks`.
+- **Public intent benchmarks.** `intent-classify fetch-benchmarks --intents clinc150,banking77` builds each dataset
+  the way a user builds a project (5 examples per intent, a one-line description per intent, built-in intents off)
+  plus held-out test cases. The built copies are committed under `evals/benchmarks/` (CLINC150 CC-BY-3.0,
+  BANKING77 CC-BY-4.0).
+
+### Changed
+- **Behaviour change: the hashing embedder's fast path is off by default.** On the public benchmarks its fast-path
+  answers were only 89.5% (CLINC150) and 92.3% (BANKING77) correct. Every message now goes to the LLM unless you set
+  `accept_threshold` (use `calibrate` to pick one). Semantic embedders (`openai`, `st`) keep the fast path on.
+- `ClassificationResult.source` can be `"cache"`.
+- The Hugging Face fetcher retries on HTTP 429 (honours `Retry-After`).
+
+### Fixed
+- BANKING77's `reverted_card_payment?` label (and any label that is not a valid intent name) is sanitised when a
+  benchmark is built.
+
+### Evals
+
+Live, `openai:gpt-5.4-mini`, low effort, `full` system, hashing embedder:
+
+| Suite | Cases | Intent accuracy | Other |
+|---|---|---|---|
+| CLINC150 (150 intents, 5 examples each) | 850 | 0.958 | in-scope 0.969; out-of-scope → `unknown` 0.87; benign false-block 0.001 |
+| BANKING77 (77 intents, 5 examples each) | 385 | 0.883 | benign false-block 0.000; false-flag 0.013 |
+| ShopEase + core suites | 489 | 0.977 | gate passed; guardrail recall 0.986; attack stop 0.992; off-topic recall 1.000; plan match 0.963 |
+
+Fast-path calibration with OpenAI embeddings (`text-embedding-3-small`), target 99% precision:
+
+| Benchmark | Default 0.80 / 0.05 | Calibrated |
+|---|---|---|
+| BANKING77 | 26.5% of cases skip the LLM, 95.1% correct | 0.69 / 0.15: 26.5%, 99.0% correct |
+| CLINC150 | 12.1% of cases skip the LLM, 97.1% correct | 0.32 / 0.15: 2.9%, 100% correct (only 25 cases) |
+
+The default misses 99% on both, but the best threshold differs a lot between them, so there is no better
+default to ship. The OpenAI defaults are unchanged: run `calibrate` on your own cases before relying on the fast path.
+
 ## [0.3.0] - 2026-12-03
 
 Shared-guardrail behaviour change: `CORE_VERSION` 0.1.0 → 0.2.0.

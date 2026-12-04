@@ -94,7 +94,9 @@ def build_system(
     embedder: EmbeddingBackend | None,
     config: ClassifierConfig | None = None,
 ) -> Classifies:
-    base = config or ClassifierConfig()
+    # The result cache is an ops optimisation: in an eval it would replay one answer for repeated
+    # messages and hide the model's real per-case behaviour, so it is always off here.
+    base = (config or ClassifierConfig()).model_copy(update={"cache_size": 0})
     if name in LLM_SYSTEMS and llm_factory is None:
         raise ValueError(f"system {name!r} needs an LLM backend")
     if name == "zero_shot":
