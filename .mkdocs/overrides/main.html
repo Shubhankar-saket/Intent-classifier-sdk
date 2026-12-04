@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block extrahead %}
+  {{ super() }}
+  {% if page and page.is_homepage %}
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "intent-classify",
+    "description": "{{ config.site_description | trim }}",
+    "url": "{{ config.site_url }}",
+    "codeRepository": "https://github.com/Shubhankar-saket/Intent-classifier-sdk",
+    "programmingLanguage": "Python",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "author": {"@type": "Person", "name": "Shubhankar Saket"},
+    "keywords": "intent classification, intent detection, LLM guardrails, prompt injection, jailbreak detection, chatbot, AI agents, semantic router, query planning",
+    "runtimePlatform": "Python 3.10+",
+    "sameAs": ["https://pypi.org/project/intent-classify/"]
+  }
+  </script>
+  {% endif %}
+{% endblock %}

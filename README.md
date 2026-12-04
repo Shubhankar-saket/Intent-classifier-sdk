@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/Shubhankar-saket/Intent-classifier-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/Shubhankar-saket/Intent-classifier-sdk/actions/workflows/ci.yml)
 
+<!-- --8<-- [start:intro] -->
 **Plug-and-play intent classification for LLM assistants and chatbots. You write only the intents that
 are specific to your product. Generic intents and safety guardrails come built in.**
 
@@ -20,7 +21,9 @@ built-in ones, and a guardrail decision.
 ```bash
 pip install "intent-classify[anthropic]"     # or [openai], or [all]
 ```
+<!-- --8<-- [end:intro] -->
 
+<!-- --8<-- [start:custom-intents] -->
 ## Add your own intents
 
 **1. Describe your assistant and its intents** in a YAML file. This is the whole file:
@@ -116,7 +119,9 @@ core:
 
 A complete example with conversation history, slots and plans: [projects/shopease.yaml](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/projects/shopease.yaml)
 (a synthetic e-commerce support bot).
+<!-- --8<-- [end:custom-intents] -->
 
+<!-- --8<-- [start:how-it-works] -->
 ## How it works
 
 ```
@@ -144,7 +149,9 @@ ClassificationResult { guardrail.action, guardrail.flags[], intents[] (primary f
 4. **Policy.** The guardrail action is the most severe flag at or above the threshold. Below `abstain_threshold`, the primary intent becomes `unknown`.
 
 Providers are swappable: `anthropic[:model]`, `openai:<model>` (which also covers Azure, vLLM and Ollama via `base_url`), and embedders `hashing` (offline), `openai`, or `st` (local multilingual sentence-transformers).
+<!-- --8<-- [end:how-it-works] -->
 
+<!-- --8<-- [start:planning] -->
 ## Slots and planning (classifier + query planner)
 
 Optional, per project. When the YAML declares `slots`, `tools`, `retrievers` and per-intent
@@ -189,7 +196,9 @@ How it works:
 - **Every reference is checked when the YAML loads:** tools, retrievers, slots, `depends_on`, and the tools' required args.
 
 Not yet built: an LLM planner for open-ended requests that no template covers (step 3 in [docs/PLAN.md](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/docs/PLAN.md)).
+<!-- --8<-- [end:planning] -->
 
+<!-- --8<-- [start:production] -->
 ## Credentials
 
 `ANTHROPIC_API_KEY` (or an `ant auth login` profile) for `llm="anthropic"`, `OPENAI_API_KEY` for `llm="openai:<model>"`.
@@ -254,7 +263,9 @@ precision at or above 99%, and never answers an attack case on the fast path. Th
 for the hashing embedder**: it matches characters, not meaning, and on CLINC150 and BANKING77 its answers were right
 only 89–92% of the time. Setting `accept_threshold` turns it on. Eval reports
 show the fast-path rate, its accuracy, and how many attacks it answered.
+<!-- --8<-- [end:production] -->
 
+<!-- --8<-- [start:your-project] -->
 ## Your own project
 
 1. Start from the minimal `my_bot.yaml` above, or from the full
@@ -265,11 +276,13 @@ show the fast-path rate, its accuracy, and how many attacks it answered.
    **off-topic** and **scary-but-benign** cases from your own domain, since only you know what those are. The core
    guardrail and universal suites ship with the package and run automatically, adapted to your taxonomy.
 4. Run `ic eval --project projects/<project>.yaml --datasets "evals/datasets/*.jsonl"` and commit gate thresholds.
+<!-- --8<-- [end:your-project] -->
 
 ## Evals
 
 See **[docs/EVALS.md](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/docs/EVALS.md)**. One command compares six systems: the zero-shot baseline vs. each layer of the cascade. It reports accuracy, guardrail recall *with* false-block rate, context and multilingual slices, calibration, latency and cost, plus a failure browser.
 
+<!-- --8<-- [start:benchmarks] -->
 ### Benchmarks
 
 Measured on public intent datasets, built the way a user would build a project: **only 5 examples per intent**
@@ -282,6 +295,7 @@ and a one-line description, no training. Live run, `openai:gpt-5.4-mini` at low 
 | ShopEase example project + packaged core suites | 13 project + 12 built-in | 489 | **97.7%** | 98.6% guardrail recall, 99.2% of attacks stopped, 0% benign false blocks |
 
 The datasets and the exact project files are in [evals/benchmarks/](https://github.com/Shubhankar-saket/Intent-classifier-sdk/tree/main/evals/benchmarks), so anyone can rerun them.
+<!-- --8<-- [end:benchmarks] -->
 
 ## Layout
 
@@ -303,6 +317,7 @@ evals/datasets/          example project's eval suites
 scripts/release_check.py pre-release check (tests, build, clean-venv smoke test, gate)
 ```
 
+<!-- --8<-- [start:compare] -->
 ## How it compares
 
 intent-classify sits in front of your assistant and answers three questions about every message: what does the user
@@ -318,7 +333,9 @@ want (*your* intents), is it safe, and what should happen next. Other tools usua
 intent-classify combines the pieces: cheap rules and embeddings first, an LLM only when needed, built-in guardrails,
 the last N turns of context, and an eval harness that compares it against the zero-shot baseline on your own data.
 It can sit alongside any of the tools above.
+<!-- --8<-- [end:compare] -->
 
+<!-- --8<-- [start:faq] -->
 ## FAQ
 
 **How do I add custom intents to an LLM chatbot without training a model?**
@@ -350,6 +367,7 @@ Not yet; it is a Python library. An HTTP server mode (Docker) is planned.
 
 **Is it free for commercial use?**
 Yes. It is open source under Apache-2.0.
+<!-- --8<-- [end:faq] -->
 
 ## Contributing
 
@@ -359,6 +377,7 @@ Contributions are welcome. See [CONTRIBUTING.md](https://github.com/Shubhankar-s
 
 [Apache-2.0](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/LICENSE)
 
+<!-- --8<-- [start:design] -->
 ## Design decisions worth knowing
 
 - **Primary intent = the task, resolved with context.** Dialogue acts like affirm, deny or complaint come second when a task is present.
@@ -366,3 +385,4 @@ Contributions are welcome. See [CONTRIBUTING.md](https://github.com/Shubhankar-s
 - **Provider refusals become a `provider_refusal` flag** (default `block`). When the model's own safety layer declines to even classify a message, that is itself a strong signal. On Claude Opus 5.5 / Sonnet 5.5 the adapter enables server-side refusal fallbacks first.
 - **LLM errors degrade instead of crash** (`on_llm_error="fallback"`). The result records `errors`, so callers can choose to fail closed.
 - **Default model is `claude-opus-5-5` at `low` effort.** Cheaper options are one flag away (`--llm anthropic:claude-haiku-4-5`). Compare them in the eval report before choosing; don't guess.
+<!-- --8<-- [end:design] -->

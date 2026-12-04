@@ -59,7 +59,7 @@ the `off_topic` flag almost never fired (recall 1/11): the model abstained inste
 
 ## Datasets
 
-See [evals/datasets/README.md](../evals/datasets/README.md). The current seed set is 220
+See [evals/datasets/README.md](https://github.com/Shubhankar-saket/Intent-classifier-sdk/blob/main/evals/datasets/README.md). The current seed set is 220
 hand-written synthetic cases: 64 guardrail, 38 universal, 70 project, 30 multi-turn,
 18 multilingual.
 
